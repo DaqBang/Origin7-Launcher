@@ -1,0 +1,515 @@
+package com.ketick.origin
+
+import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val pager = rememberPagerState { Store.pages }
+    val activeU by rememberUpdatedState(active)
+    val pageU by rememberUpdatedState(pager.currentPage)
+    val swipePx = with(density) { 80.dp.toPx() }
+
+    // Butang Home semasa di home: balik ke halaman pertama.
+    LaunchedEffect(Ui.homeTick) {
+        if (Ui.homeTick > 0) pager.animateScrollToPage(0)
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!activeU) return@awaitEachGesture
+                    val start = down.position
+                    var pos = start
+                    var consumed = false
+                    var upTime = down.uptimeMillis
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        pos = ch.position
+                        upTime = ch.uptimeMillis
+                        if (ch.isConsumed) consumed = true
+                        if (!ch.pressed) break
+                    }
+                    if (consumed || Ui.moving != null) return@awaitEachGesture
+                    val d = pos - start
+                    when {
+                        d.getDistance() < viewConfiguration.touchSlop && upTime - down.uptimeMillis > 500 -> {
+                            if (Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            homeSheet(ctx, pageU)
+                        }
+                        abs(d.y) > swipePx && abs(d.y) > abs(d.x) * 1.4f -> {
+                            if (d.y < 0) Ui.screen = Screen.DRAWER
+                            else if (Store.pullNotif) Apps.expandNotifications(ctx)
+                        }
+                    }
+                }
+            },
+    ) {
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            if (Store.island) Spacer(Modifier.height(52.dp))
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                beyondViewportPageCount = 1,
+            ) { page ->
+                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+                    val cw = constraints.maxWidth / Store.cols.toFloat()
+                    val ch = constraints.maxHeight / Store.rows.toFloat()
+                    PageGrid(page, cw, ch, byKey)
+                }
+            }
+            PageDots(pager)
+            DockBar(byKey)
+        }
+        Box(Modifier.statusBarsPadding()) { IslandView() }
+        MoveBanner()
+    }
+}
+
+// ---------- Grid halaman (#5) ----------
+
+@Composable
+private fun PageGrid(page: Int, cw: Float, ch: Float, byKey: Map<String, AppEntry>) {
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        Store.cells.filter { it.page == page }.forEach { c ->
+            key(c.id) {
+                CellBox(c, cw, ch) {
+                    when (c.type) {
+                        CellType.APP -> c.app?.let { byKey[it] }?.let { app ->
+                            AppIconCell(app, onClick = { Apps.launch(ctx, app.key) }, onLong = { appSheet(ctx, c, app) })
+                        }
+                        CellType.FOLDER -> FolderCell(c, byKey)
+                        CellType.WIDGET -> WidgetView(c) { widgetSheet(c) }
+                    }
+                }
+            }
+        }
+        Ui.moving?.let { MoveTargets(page, cw, ch, it) }
+    }
+}
+
+@Composable
+private fun CellBox(c: Cell, cw: Float, ch: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val target = IntOffset((c.x * cw).roundToInt(), (c.y * ch).roundToInt())
+    val off by animateIntOffsetAsState(target, spring(dampingRatio = 0.62f, stiffness = 320f), label = "pos")
+    val w = with(density) { (c.w * cw).toDp() }
+    val h = with(density) { (c.h * ch).toDp() }
+    val w2 by animateDpAsState(w, spring(dampingRatio = 0.7f, stiffness = 300f), label = "w")
+    val h2 by animateDpAsState(h, spring(dampingRatio = 0.7f, stiffness = 300f), label = "h")
+
+    // #10 Lantunan bila kembali ke home.
+    val enter = remember { Animatable(1f) }
+    LaunchedEffect(Ui.enterTick) {
+        if (Ui.enterTick > 0) {
+            enter.snapTo(0.88f)
+            enter.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 260f))
+        }
+    }
+    val moving = Ui.moving == c.id
+    val pulse = if (moving) {
+        val t = rememberInfiniteTransition(label = "pulse")
+        t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a").value
+    } else {
+        1f
+    }
+    Box(
+        Modifier
+            .offset { off }
+            .size(w2, h2)
+            .graphicsLayer {
+                scaleX = enter.value
+                scaleY = enter.value
+                alpha = pulse
+            }
+            .padding(if (c.type == CellType.APP || (c.type == CellType.FOLDER && c.w == 1)) 0.dp else 6.dp),
+    ) { content() }
+}
+
+@Composable
+private fun MoveTargets(page: Int, cw: Float, ch: Float, id: String) {
+    val c = Layout.get(id) ?: return
+    val density = LocalDensity.current
+    val cwDp = with(density) { cw.toDp() }
+    val chDp = with(density) { ch.toDp() }
+    for (y in 0 until Store.rows) for (x in 0 until Store.cols) {
+        if (!Layout.fits(page, x, y, c.w, c.h, id)) continue
+        Box(
+            Modifier
+                .offset { IntOffset((x * cw).roundToInt(), (y * ch).roundToInt()) }
+                .size(cwDp, chDp)
+                .padding(5.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.dp, Backdrop.on.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                .clickable {
+                    Layout.move(id, page, x, y)
+                    Ui.moving = null
+                },
+        )
+    }
+}
+
+@Composable
+private fun MoveBanner() {
+    if (Ui.moving == null) return
+    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), contentAlignment = Alignment.TopCenter) {
+        GlassBox(corner = 22.dp, tint = Color.Black.copy(alpha = 0.55f)) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ketik petak bergaris · leret halaman", style = txt(13.sp, color = Color.White))
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    "Batal",
+                    style = txt(13.sp, FontWeight.SemiBold, accent()),
+                    modifier = Modifier.clickable { Ui.moving = null },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageDots(pager: PagerState) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(Store.pages) { i ->
+            val cur = i == pager.currentPage
+            val w by animateDpAsState(if (cur) 16.dp else 6.dp, spring(dampingRatio = 0.6f, stiffness = 400f), label = "dot")
+            Box(
+                Modifier
+                    .padding(horizontal = 3.dp)
+                    .size(width = w, height = 6.dp)
+                    .clip(CircleShape)
+                    .background(Backdrop.on.copy(alpha = if (cur) 0.95f else 0.35f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockBar(byKey: Map<String, AppEntry>) {
+    val ctx = LocalContext.current
+    val apps = Store.dock.mapNotNull { byKey[it] }
+    val icon = Store.iconSize.dp
+    GlassBox(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .height(icon + 30.dp),
+        corner = 32.dp,
+    ) {
+        if (apps.isEmpty()) {
+            Text(
+                "Dock kosong · tekan lama app > Tambah ke dock",
+                style = txt(12.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
+            )
+        } else {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                apps.forEach { a ->
+                    Box(Modifier.size(icon + 10.dp)) {
+                        AppIconCell(
+                            a,
+                            onClick = { Apps.launch(ctx, a.key) },
+                            onLong = { dockSheet(ctx, a) },
+                            label = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Sel app & folder (#6) ----------
+
+@Composable
+fun AppIconCell(
+    app: AppEntry,
+    onClick: () -> Unit,
+    onLong: () -> Unit,
+    label: Boolean = Store.labels,
+    size: Dp = Store.iconSize.dp,
+) {
+    Column(
+        Modifier.fillMaxSize().elastic(onClick, onLong),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        AppIcon(app, size)
+        if (label) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                app.label,
+                style = txt(11.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+    }
+}
+
+private fun folderTint(c: Cell): Color =
+    if (c.color != 0) Color(c.color).copy(alpha = 0.38f) else Color.White.copy(alpha = if (Backdrop.light) 0.24f else 0.12f)
+
+@Composable
+private fun FolderCell(c: Cell, byKey: Map<String, AppEntry>) {
+    val ctx = LocalContext.current
+    val apps = c.apps.mapNotNull { byKey[it] }
+    val open = { Ui.openFolder = c.id }
+    if (c.w == 1) {
+        Column(
+            Modifier.fillMaxSize().elastic(open) { folderSheet(ctx, c) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            GlassBox(Modifier.size(Store.iconSize.dp), corner = 17.dp, tint = folderTint(c)) {
+                MiniGrid(apps.take(4), Modifier.fillMaxSize().padding(7.dp), 2)
+            }
+            if (Store.labels) {
+                Spacer(Modifier.height(5.dp))
+                Text(c.name, style = txt(11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
+    // Folder besar 2x2 / 4x2: app boleh dibuka terus.
+    val cols = if (c.w >= 4) 4 else 2
+    val slots = cols * 2
+    GlassBox(Modifier.fillMaxSize().elastic(open) { folderSheet(ctx, c) }, corner = 26.dp, tint = folderTint(c)) {
+        Column(Modifier.fillMaxSize().padding(10.dp)) {
+            Text(c.name, style = txt(12.sp, FontWeight.SemiBold), maxLines = 1, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+            val shown = if (apps.size > slots) apps.take(slots - 1) else apps
+            val rest = if (apps.size > slots) apps.drop(slots - 1) else emptyList()
+            (0 until 2).forEach { r ->
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    (0 until cols).forEach { col ->
+                        val idx = r * cols + col
+                        Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                            when {
+                                idx < shown.size -> {
+                                    val a = shown[idx]
+                                    AppIconCell(a, { Apps.launch(ctx, a.key) }, { folderAppSheet(ctx, c, a) }, label = false, size = 44.dp)
+                                }
+                                idx == shown.size && rest.isNotEmpty() -> {
+                                    Box(
+                                        Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(percent = 28))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .elastic(open),
+                                    ) {
+                                        MiniGrid(rest.take(4), Modifier.fillMaxSize().padding(5.dp), 2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniGrid(apps: List<AppEntry>, modifier: Modifier, cols: Int) {
+    Column(modifier, verticalArrangement = Arrangement.SpaceEvenly) {
+        apps.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { AppIcon(it, 15.dp) }
+                repeat(cols - row.size) { Spacer(Modifier.size(15.dp)) }
+            }
+        }
+    }
+}
+
+// ---------- Menu (sheet) ----------
+
+fun appSheet(ctx: Context, c: Cell, app: AppEntry) {
+    Ui.sheet = Sheet(
+        app.label,
+        listOf(
+            SheetAction("Alih") { Ui.moving = c.id },
+            SheetAction("Masuk folder…") { folderPick(ctx, app.key, c) },
+            SheetAction("Tambah ke dock") { if (!Layout.addDock(app.key)) Apps.toast(ctx, "Dock penuh atau sudah ada") },
+            SheetAction("Buang dari home") { Layout.remove(c.id) },
+            SheetAction("Info app") { Apps.info(ctx, app.key) },
+            SheetAction("Nyahpasang", danger = true) { Apps.uninstall(ctx, app.key) },
+        ),
+    )
+}
+
+fun folderPick(ctx: Context, key: String, from: Cell?) {
+    val folders = Store.cells.filter { it.type == CellType.FOLDER }
+    val acts = folders.map { f ->
+        SheetAction(f.name.ifBlank { "Folder" }) {
+            Layout.addToFolder(f.id, key)
+            from?.let { if (it.type == CellType.APP) Layout.remove(it.id) }
+        }
+    } + SheetAction("+ Folder baru") {
+        Ui.prompt = Prompt("Nama folder", "Folder") { name ->
+            val at = from?.takeIf { it.type == CellType.APP }
+            Layout.newFolder(name.ifBlank { "Folder" }, listOf(key), from?.page ?: 0, at)
+        }
+    }
+    Ui.sheet = Sheet("Masuk folder", acts)
+}
+
+fun folderSheet(ctx: Context, c: Cell) {
+    val i = FOLDER_SIZES.indexOf(c.w to c.h)
+    val next = FOLDER_SIZES[(i + 1) % FOLDER_SIZES.size]
+    Ui.sheet = Sheet(
+        c.name,
+        listOf(
+            SheetAction("Buka") { Ui.openFolder = c.id },
+            SheetAction("Alih") { Ui.moving = c.id },
+            SheetAction("Saiz → ${next.first}×${next.second}") {
+                if (!Layout.resize(c.id, next.first, next.second)) Apps.toast(ctx, "Tiada ruang di halaman ini")
+            },
+            SheetAction("Warna…") {
+                Ui.sheet = Sheet("Warna folder", FOLDER_COLORS.map { (n, v) -> SheetAction(n) { Layout.recolor(c.id, v) } })
+            },
+            SheetAction("Nama…") { Ui.prompt = Prompt("Nama folder", c.name) { Layout.rename(c.id, it.ifBlank { "Folder" }) } },
+            SheetAction("Leraikan folder") { Layout.ungroup(c.id) },
+            SheetAction("Buang folder", danger = true) { Layout.remove(c.id) },
+        ),
+    )
+}
+
+fun folderAppSheet(ctx: Context, folder: Cell, app: AppEntry) {
+    Ui.sheet = Sheet(
+        app.label,
+        listOf(
+            SheetAction("Keluarkan dari folder") { Layout.removeFromFolder(folder.id, app.key) },
+            SheetAction("Tambah ke dock") { if (!Layout.addDock(app.key)) Apps.toast(ctx, "Dock penuh atau sudah ada") },
+            SheetAction("Info app") { Apps.info(ctx, app.key) },
+            SheetAction("Nyahpasang", danger = true) { Apps.uninstall(ctx, app.key) },
+        ),
+    )
+}
+
+fun widgetSheet(c: Cell) {
+    val type = c.widget ?: return
+    val sizes = type.sizes
+    val i = sizes.indexOf(c.w to c.h)
+    val next = sizes[(i + 1) % sizes.size]
+    Ui.sheet = Sheet(
+        type.label,
+        listOf(
+            SheetAction("Alih") { Ui.moving = c.id },
+            SheetAction("Saiz → ${next.first}×${next.second}") { Layout.resize(c.id, next.first, next.second) },
+            SheetAction("Buang widget", danger = true) { Layout.remove(c.id) },
+        ),
+    )
+}
+
+fun dockSheet(ctx: Context, app: AppEntry) {
+    Ui.sheet = Sheet(
+        app.label,
+        listOf(
+            SheetAction("Buang dari dock") { Layout.removeDock(app.key) },
+            SheetAction("Info app") { Apps.info(ctx, app.key) },
+        ),
+    )
+}
+
+fun homeSheet(ctx: Context, page: Int) {
+    Ui.sheet = Sheet(
+        "Home",
+        listOf(
+            SheetAction("Tambah widget…") {
+                Ui.sheet = Sheet("Widget", WidgetType.entries.map { t -> SheetAction(t.label) { Layout.addWidget(t, page) } })
+            },
+            SheetAction("Folder baru") {
+                Ui.prompt = Prompt("Nama folder", "Folder") { Layout.newFolder(it.ifBlank { "Folder" }, emptyList(), page) }
+            },
+            SheetAction("Tambah halaman") { Store.edit { pages += 1 } },
+            SheetAction("Wallpaper…") { wallpaperSheet() },
+            SheetAction("Tetapan Origin7") { Ui.screen = Screen.SETTINGS },
+        ),
+    )
+}
+
+fun wallpaperSheet() {
+    Ui.sheet = Sheet(
+        "Wallpaper",
+        WallSource.entries.filter { it != WallSource.CUSTOM }.map { s -> SheetAction(s.label) { Store.edit { wallSource = s } } } +
+            SheetAction("Pilih dari galeri…") { Ui.pickWallpaper() },
+    )
+}

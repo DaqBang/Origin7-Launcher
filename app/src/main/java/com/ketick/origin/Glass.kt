@@ -1,0 +1,392 @@
+package com.ketick.origin
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.net.Uri
+import android.util.LruCache
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.max
+
+// =====================================================================
+// 1. Wallpaper "Cahaya & Bayang" + paralaks (#3) + aksen auto (#4)
+// =====================================================================
+
+object Backdrop {
+    /** Bitmap wallpaper sebesar skrin + margin paralaks di setiap sisi. */
+    var image by mutableStateOf<ImageBitmap?>(null)
+        private set
+    var margin by mutableStateOf(0f)
+        private set
+
+    /** Warna teks/ikon atas wallpaper (putih atau hampir hitam). */
+    var on by mutableStateOf(Color.White)
+        private set
+    var light by mutableStateOf(false)
+        private set
+    var accentAuto by mutableStateOf(Color(0xFF4F8BFF))
+        private set
+
+    fun isNight(): Boolean {
+        val h = LocalTime.now().hour
+        return h < 7 || h >= 19
+    }
+
+    suspend fun rebuild(ctx: Context) {
+        val result = withContext(Dispatchers.Default) {
+            val b = ctx.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+            val w = b.width()
+            val h = b.height()
+            val m = w * 0.05f
+            val bw = (w + 2 * m).toInt()
+            val bh = (h + 2 * m).toInt()
+            val bmp = when (Store.wallSource) {
+                WallSource.CUSTOM -> Wall.loadCropped(ctx, bw, bh) ?: generate(bw, bh, isNight())
+                WallSource.DAY -> generate(bw, bh, false)
+                WallSource.NIGHT -> generate(bw, bh, true)
+                WallSource.AUTO -> generate(bw, bh, isNight())
+            }
+            val pal = Palette.from(bmp).maximumColorCount(16).generate()
+            val accent = pal.getVibrantColor(pal.getLightVibrantColor(0xFF4F8BFF.toInt()))
+            val px = Bitmap.createScaledBitmap(bmp, 1, 1, true).getPixel(0, 0)
+            val lum = Color(px).luminance()
+            Quad(bmp.asImageBitmap(), m, Color(accent), lum)
+        }
+        image = result.img
+        margin = result.margin
+        accentAuto = result.accent
+        light = result.lum > 0.6f
+        on = if (light) Color(0xFF15161A) else Color.White
+    }
+
+    private data class Quad(val img: ImageBitmap, val margin: Float, val accent: Color, val lum: Float)
+
+    private fun c(v: Long) = v.toInt()
+
+    /** Wallpaper prosedural: gradien + bola cahaya lembut. */
+    private fun generate(w: Int, h: Int, night: Boolean): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val base = if (night) {
+            intArrayOf(c(0xFF070B1E), c(0xFF1B1240), c(0xFF0D2A3F))
+        } else {
+            intArrayOf(c(0xFF9DB8FF), c(0xFFF3C6E0), c(0xFFFFE2BF))
+        }
+        p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), base, null, Shader.TileMode.CLAMP)
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        val blobs = if (night) {
+            listOf(
+                Blob(0.2f, 0.22f, 0.55f, c(0xCC3D5AFE)),
+                Blob(0.88f, 0.42f, 0.5f, c(0xAA9C27B0)),
+                Blob(0.35f, 0.82f, 0.6f, c(0x9900BCD4)),
+                Blob(0.92f, 0.92f, 0.35f, c(0x66FF4081)),
+            )
+        } else {
+            listOf(
+                Blob(0.15f, 0.18f, 0.5f, c(0xCCFFFFFF)),
+                Blob(0.85f, 0.35f, 0.55f, c(0x998EC5FF)),
+                Blob(0.3f, 0.8f, 0.6f, c(0x99FFB4A2)),
+                Blob(0.9f, 0.88f, 0.4f, c(0x88B39DFF)),
+            )
+        }
+        blobs.forEach { b ->
+            val cx = b.x * w
+            val cy = b.y * h
+            val r = b.r * max(w, h)
+            p.shader = RadialGradient(cx, cy, r, intArrayOf(b.color, b.color and 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+            cv.drawCircle(cx, cy, r, p)
+        }
+        return bmp
+    }
+
+    private data class Blob(val x: Float, val y: Float, val r: Float, val color: Int)
+}
+
+object Wall {
+    private fun file(ctx: Context) = File(ctx.filesDir, "wallpaper.img")
+
+    suspend fun import(ctx: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val input = ctx.contentResolver.openInputStream(uri) ?: error("no stream")
+            input.use { inp -> file(ctx).outputStream().use { inp.copyTo(it) } }
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Nyahkod (ikut EXIF) dan potong tengah ke saiz w x h. */
+    fun loadCropped(ctx: Context, w: Int, h: Int): Bitmap? {
+        val f = file(ctx)
+        if (!f.exists()) return null
+        return runCatching {
+            val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { dec, info, _ ->
+                var sample = 1
+                while (info.size.width / (sample * 2) >= w && info.size.height / (sample * 2) >= h) sample *= 2
+                dec.setTargetSampleSize(sample)
+                dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            val scale = max(w / src.width.toFloat(), h / src.height.toFloat())
+            val sw = (src.width * scale).toInt().coerceAtLeast(w)
+            val sh = (src.height * scale).toInt().coerceAtLeast(h)
+            val scaled = Bitmap.createScaledBitmap(src, sw, sh, true)
+            Bitmap.createBitmap(scaled, (sw - w) / 2, (sh - h) / 2, w, h)
+        }.getOrNull()
+    }
+}
+
+// =====================================================================
+// 2. Kecondongan telefon untuk paralaks + cahaya dinamik
+// =====================================================================
+
+object Tilt : SensorEventListener {
+    var offset by mutableStateOf(Offset.Zero)
+        private set
+
+    private var bx = 0f
+    private var by = 0f
+    private var cx = 0f
+    private var cy = 0f
+    private var ready = false
+    private var running = false
+
+    fun start(ctx: Context) {
+        if (running || (!Store.parallax && !Store.dynLight)) return
+        val sm = ctx.getSystemService(SensorManager::class.java) ?: return
+        val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)
+        running = true
+    }
+
+    fun stop(ctx: Context) {
+        if (!running) return
+        ctx.getSystemService(SensorManager::class.java)?.unregisterListener(this)
+        running = false
+        offset = Offset.Zero
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        val gx = (e.values[0] / 9.81f).coerceIn(-1f, 1f)
+        val gy = (e.values[1] / 9.81f).coerceIn(-1f, 1f)
+        if (!ready) {
+            bx = gx
+            by = gy
+            ready = true
+        }
+        // Garis dasar bergerak perlahan: pegangan biasa = tengah.
+        bx += (gx - bx) * 0.01f
+        by += (gy - by) * 0.01f
+        val tx = ((gx - bx) * 3f).coerceIn(-1f, 1f)
+        val ty = ((gy - by) * 3f).coerceIn(-1f, 1f)
+        cx += (tx - cx) * 0.18f
+        cy += (ty - cy) * 0.18f
+        val n = Offset(cx, -cy)
+        if (abs(n.x - offset.x) + abs(n.y - offset.y) > 0.004f) offset = n
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+}
+
+/** Lukis wallpaper supaya selari dengan skrin, dari kedudukan [origin] dalam root. */
+fun DrawScope.drawBackdrop(origin: Offset) {
+    val img = Backdrop.image ?: return
+    val t = if (Store.parallax) Tilt.offset else Offset.Zero
+    val m = Backdrop.margin
+    drawImage(img, topLeft = Offset(-m + t.x * m * 0.9f - origin.x, -m + t.y * m * 0.9f - origin.y))
+}
+
+@Composable
+fun BackdropLayer() {
+    ComposeCanvas(Modifier.fillMaxSize()) {
+        if (Backdrop.image == null) drawRect(Color(0xFF0B1026)) else drawBackdrop(Offset.Zero)
+    }
+}
+
+// =====================================================================
+// 1. Kaca membias sebenar (AGSL) + 2. kilauan ikut cahaya
+// =====================================================================
+
+private const val GLASS_SRC = """
+uniform shader content;
+uniform float2 size;
+uniform float radius;
+uniform float2 light;
+uniform float strength;
+
+float sdRound(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+half4 main(float2 fc) {
+    float2 c = size * 0.5;
+    float2 p = fc - c;
+    float d = sdRound(p, c, radius);
+    float band = max(radius * 1.4, 18.0);
+    float e = clamp(1.0 + d / band, 0.0, 1.0);
+    e = e * e;
+    float2 ex = float2(1.0, 0.0);
+    float2 ey = float2(0.0, 1.0);
+    float2 n = float2(
+        sdRound(p + ex, c, radius) - sdRound(p - ex, c, radius),
+        sdRound(p + ey, c, radius) - sdRound(p - ey, c, radius));
+    n = normalize(n + float2(0.0001, 0.0001));
+    float2 s = clamp(fc - n * e * strength, float2(1.0), size - 1.0);
+    half4 col = content.eval(s);
+    float2 sr = clamp(s - n * e * 3.0, float2(1.0), size - 1.0);
+    col.r = content.eval(sr).r;
+    float2 L = normalize(light + float2(0.0001, 0.0));
+    half spec = half(pow(clamp(dot(n, L), 0.0, 1.0), 3.0) * e * 0.5);
+    col.rgb = col.rgb + half3(spec, spec, spec);
+    return col;
+}
+"""
+
+/**
+ * Panel kaca: wallpaper di belakang dikaburkan + dibiaskan di tepi,
+ * kilauan bergerak ikut kecondongan telefon.
+ */
+@Composable
+fun GlassBox(
+    modifier: Modifier = Modifier,
+    corner: Dp = 26.dp,
+    tint: Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(corner)
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val shader = remember { RuntimeShader(GLASS_SRC) }
+    val cornerPx = with(density) { corner.toPx() }
+    val blurPx = with(density) { Store.glassBlur.dp.toPx() }
+    val refrPx = with(density) { Store.refraction.dp.toPx() } * 0.5f
+    val fill = tint ?: Color.White.copy(alpha = if (Backdrop.light) 0.22f else 0.10f)
+
+    Box(
+        modifier
+            .onGloballyPositioned {
+                pos = it.positionInRoot()
+                size = it.size
+            }
+            .clip(shape),
+    ) {
+        ComposeCanvas(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    if (size.width > 0 && size.height > 0) {
+                        val t = if (Store.dynLight) Tilt.offset else Offset.Zero
+                        shader.setFloatUniform("size", size.width.toFloat(), size.height.toFloat())
+                        shader.setFloatUniform("radius", cornerPx.coerceAtMost(size.minDimension / 2f))
+                        shader.setFloatUniform("light", -0.55f + t.x * 0.9f, -0.83f + t.y * 0.9f)
+                        shader.setFloatUniform("strength", refrPx)
+                        val refr = RenderEffect.createRuntimeShaderEffect(shader, "content")
+                        renderEffect = if (blurPx > 0f) {
+                            val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                            RenderEffect.createChainEffect(refr, blur).asComposeRenderEffect()
+                        } else {
+                            refr.asComposeRenderEffect()
+                        }
+                    }
+                },
+        ) { drawBackdrop(pos) }
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(fill)
+                .border(
+                    1.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.06f))),
+                    shape,
+                ),
+        )
+        content()
+    }
+}
+
+private val IntSize.minDimension: Int get() = minOf(width, height)
+
+// =====================================================================
+// Ikon app
+// =====================================================================
+
+object AppIcons {
+    private val cache = LruCache<String, ImageBitmap>(260)
+
+    fun cached(key: String): ImageBitmap? = cache.get(key)
+
+    fun load(ctx: Context, app: AppEntry, px: Int): ImageBitmap? {
+        cache.get(app.key)?.let { return it }
+        return runCatching {
+            ctx.packageManager.getActivityIcon(ComponentName(app.pkg, app.cls)).toBitmap(px, px).asImageBitmap()
+        }.getOrNull()?.also { cache.put(app.key, it) }
+    }
+}
+
+@Composable
+fun AppIcon(app: AppEntry, size: Dp) {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val bmp by produceState(AppIcons.cached(app.key), app.key) {
+        if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, app, px) }
+    }
+    val shape = RoundedCornerShape(percent = 28)
+    val b = bmp
+    if (b == null) {
+        Box(Modifier.size(size).clip(shape).background(Color.White.copy(alpha = 0.15f)))
+    } else {
+        Image(b, null, Modifier.size(size).clip(shape))
+    }
+}

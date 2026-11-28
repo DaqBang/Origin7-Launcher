@@ -1,0 +1,245 @@
+package com.ketick.origin
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+enum class Screen { HOME, DRAWER, SETTINGS }
+
+data class SheetAction(val label: String, val danger: Boolean = false, val run: () -> Unit)
+data class Sheet(val title: String, val actions: List<SheetAction>)
+data class Prompt(val title: String, val initial: String, val onDone: (String) -> Unit)
+
+/** Keadaan UI global. */
+object Ui {
+    var screen by mutableStateOf(Screen.HOME)
+    var sheet by mutableStateOf<Sheet?>(null)
+    var prompt by mutableStateOf<Prompt?>(null)
+    var moving by mutableStateOf<String?>(null)
+    var openFolder by mutableStateOf<String?>(null)
+
+    /** Naik setiap kali kembali ke home: ikon melantun. */
+    var enterTick by mutableIntStateOf(0)
+
+    /** Naik bila butang Home ditekan semasa di home: balik ke halaman 1. */
+    var homeTick by mutableIntStateOf(0)
+
+    var pickWallpaper: () -> Unit = {}
+
+    fun closeAll() {
+        sheet = null
+        prompt = null
+        moving = null
+        openFolder = null
+        screen = Screen.HOME
+    }
+}
+
+fun accent(): Color = if (Store.accent == 0) Backdrop.accentAuto else Color(Store.accent)
+
+/** Gaya teks: putih dapat bayang lembut supaya jelas atas wallpaper. */
+fun txt(size: TextUnit, weight: FontWeight = FontWeight.Normal, color: Color = Backdrop.on): TextStyle =
+    TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = size,
+        fontWeight = weight,
+        color = color,
+        shadow = if (color.luminance() > 0.5f) Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 1f), 6f) else null,
+    )
+
+/** #10 Fizik spring: tekan = mengecil kenyal, lepas = melantun. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.elastic(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    val s by animateFloatAsState(
+        if (pressed) 0.9f else 1f,
+        spring(dampingRatio = 0.42f, stiffness = 420f),
+        label = "press",
+    )
+    this
+        .graphicsLayer {
+            scaleX = s
+            scaleY = s
+        }
+        .combinedClickable(
+            interactionSource = src,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick?.let { lc ->
+                {
+                    if (Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    lc()
+                }
+            },
+        )
+}
+
+/** Halang sentuhan daripada tembus ke home di belakang overlay. */
+fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
+}
+
+@Composable
+fun SheetHost() {
+    val s = Ui.sheet
+    var last by remember { mutableStateOf<Sheet?>(null) }
+    if (s != null) last = s
+
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(s != null, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        Ui.sheet = null
+                    },
+            )
+        }
+        AnimatedVisibility(
+            s != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(spring(dampingRatio = 0.78f, stiffness = 380f)) { it },
+            exit = slideOutVertically { it },
+        ) {
+            val sh = last ?: return@AnimatedVisibility
+            GlassBox(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(12.dp),
+                corner = 30.dp,
+                tint = Color.Black.copy(alpha = 0.45f),
+            ) {
+                Column(
+                    Modifier
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 10.dp),
+                ) {
+                    Text(sh.title, style = txt(13.sp, FontWeight.Medium, Color.White.copy(alpha = 0.6f)), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    sh.actions.forEach { a ->
+                        Text(
+                            a.label,
+                            style = txt(17.sp, color = if (a.danger) Color(0xFFFF6B6B) else Color.White),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    Ui.sheet = null
+                                    a.run()
+                                }
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PromptHost() {
+    val p = Ui.prompt ?: return
+    var value by remember(p) { mutableStateOf(p.initial) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(p) {
+        delay(120)
+        focus.requestFocus()
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Ui.prompt = null }
+            .imePadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassBox(Modifier.fillMaxWidth().padding(28.dp), corner = 28.dp, tint = Color.Black.copy(alpha = 0.45f)) {
+            Column(Modifier.padding(20.dp)) {
+                Text(p.title, style = txt(15.sp, FontWeight.Medium, Color.White))
+                Spacer(Modifier.height(14.dp))
+                BasicTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    singleLine = true,
+                    textStyle = txt(18.sp, color = Color.White),
+                    cursorBrush = SolidColor(accent()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                        .padding(14.dp)
+                        .focusRequester(focus),
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Simpan",
+                    style = txt(16.sp, FontWeight.SemiBold, accent()),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .clickable {
+                            Ui.prompt = null
+                            p.onDone(value.trim())
+                        }
+                        .padding(8.dp),
+                )
+            }
+        }
+    }
+}
