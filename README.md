@@ -14,11 +14,25 @@ Launcher peribadi Ketick gaya "OriginOS 7" untuk **Redmi Turbo 5 Max** (Android 
 9. **Island**: muzik (main/jeda/seterusnya), pemasa & jam randik, notis cas
 10. **Fizik spring** pada semua sentuhan, alihan, saiz, folder, halaman
 
+## Ciri fasa 2
+11. **Animasi buka app** membesar / didedah dari ikon yang diketuk
+12. **Peralihan halaman**: Kedalaman, Kubus, Lipat, Karusel
+13. **Ikon bernafas** (pilihan) + lantunan spring bila disentuh
+14. **Carian sejagat**: app, kalkulator, penukar unit, kenalan, tetapan, web, Play Store
+15. **Cadangan app** ikut waktu & tabiat (drawer + widget "Cadangan app")
+18. **Vault**: leret kiri pada dock, buka dengan cap jari / PIN
+19. **Mod tetamu**: hanya app dipilih, keluar perlu cap jari / PIN
+20. **Skrin -1**: panel pantas, lampu suluh, cuaca ikut jam, media, langkah, kalendar, nota
+
+(16 & 17 = AI, ditangguh.)
+
 ## Guna
 | Aksi | Hasil |
 |---|---|
 | Leret atas | Drawer + carian |
 | Leret bawah | Notifikasi |
+| Leret kanan dari halaman 1 | Skrin -1 |
+| Leret kiri pada dock | Vault |
 | Tekan lama ruang kosong | Menu home: widget, folder, halaman, wallpaper, tetapan |
 | Tekan lama item | Alih / saiz / warna / folder / dock / buang |
 | Butang Home di home | Balik ke halaman 1 |

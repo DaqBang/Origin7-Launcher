@@ -1,6 +1,17 @@
 package com.ketick.origin
 
+import android.Manifest
+import android.app.SearchManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -114,7 +125,7 @@ fun FolderOverlay(byKey: Map<String, AppEntry>) {
     }
 }
 
-// ---------- Drawer ----------
+// ---------- Drawer + #14 carian sejagat + #15 cadangan ----------
 
 @Composable
 fun DrawerScreen(apps: List<AppEntry>) {
@@ -122,6 +133,22 @@ fun DrawerScreen(apps: List<AppEntry>) {
     val kb = LocalSoftwareKeyboardController.current
     var q by remember { mutableStateOf("") }
     val results = remember(apps, q) { filterApps(apps, q) }
+    val calc = remember(q) { Calc.eval(q) }
+    val unit = remember(q) { Units.convert(q) }
+    val sets = remember(q) { matchSettings(q) }
+    var contactsOk by remember { mutableStateOf(hasPerm(ctx, Manifest.permission.READ_CONTACTS)) }
+    val contactReq = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsOk = it }
+    val contacts by produceState(emptyList<Contact>(), q, contactsOk) {
+        value = if (contactsOk) searchContacts(ctx, q) else emptyList()
+    }
+    val suggest = Suggest.list.filter { s -> apps.any { it.key == s.key } }.take(4)
+    val full = { _: LazyGridItemSpanScope -> GridItemSpan(4) }
+
+    fun launch(a: AppEntry) {
+        kb?.hide()
+        Apps.launch(ctx, a.key)
+        Ui.screen = Screen.HOME
+    }
 
     GlassBox(
         Modifier.fillMaxSize().blockTouches(),
@@ -137,10 +164,12 @@ fun DrawerScreen(apps: List<AppEntry>) {
                         singleLine = true,
                         textStyle = txt(16.sp),
                         cursorBrush = SolidColor(accent()),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { results.firstOrNull()?.let { launch(it) } }),
                         modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 18.dp),
                         decorationBox = { inner ->
                             Box {
-                                if (q.isEmpty()) Text("Cari app", style = txt(16.sp, color = Backdrop.on.copy(alpha = 0.55f)))
+                                if (q.isEmpty()) Text("Cari app, kenalan, tetapan, kira…", style = txt(16.sp, color = Backdrop.on.copy(alpha = 0.55f)))
                                 inner()
                             }
                         },
@@ -160,20 +189,93 @@ fun DrawerScreen(apps: List<AppEntry>) {
             }
             Spacer(Modifier.height(10.dp))
             LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f)) {
-                items(results, key = { it.key }) { a ->
-                    Box(Modifier.height(Store.iconSize.dp + 40.dp)) {
-                        AppIconCell(
-                            a,
-                            onClick = {
-                                kb?.hide()
-                                Apps.launch(ctx, a.key)
-                                Ui.screen = Screen.HOME
-                            },
-                            onLong = { drawerSheet(ctx, a) },
-                            label = true,
-                        )
+                if (q.isBlank()) {
+                    if (suggest.isNotEmpty()) {
+                        item(span = full) { Header("Cadangan") }
+                        items(suggest, key = { "s_" + it.key }) { a -> AppSlot(a, { launch(a) }, { drawerSheet(ctx, a) }) }
+                        item(span = full) { Header("Semua app") }
+                    }
+                } else {
+                    calc?.let { v -> item(span = full) { ResultRow("🧮", "= ${Calc.fmt(v)}", q.trim()) {} } }
+                    unit?.let { u -> item(span = full) { ResultRow("📏", u, "Penukar unit") {} } }
+                    if (results.isNotEmpty()) item(span = full) { Header("App") }
+                }
+                items(if (q.isBlank()) results else results.take(8), key = { it.key }) { a ->
+                    AppSlot(a, { launch(a) }, { drawerSheet(ctx, a) })
+                }
+                if (q.isNotBlank()) {
+                    if (contacts.isNotEmpty() || !contactsOk) item(span = full) { Header("Kenalan") }
+                    if (!contactsOk) {
+                        item(span = full) {
+                            ResultRow("👤", "Benarkan carian kenalan", "Sekali sahaja") {
+                                contactReq.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        }
+                    }
+                    items(contacts, key = { "c_" + it.number }, span = { GridItemSpan(4) }) { c ->
+                        ResultRow("📞", c.name, c.number) {
+                            runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                    }
+                    if (sets.isNotEmpty()) item(span = full) { Header("Tetapan") }
+                    items(sets, key = { "t_" + it.label }, span = { GridItemSpan(4) }) { sc ->
+                        ResultRow("⚙️", sc.label, "Buka tetapan") {
+                            runCatching { ctx.startActivity(Intent(sc.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    }
+                    item(span = full) { Header("Web") }
+                    item(span = full) {
+                        ResultRow("🔎", "Cari \"${q.trim()}\" di web", "Pelayar") {
+                            val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q.trim())
+                            runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q.trim())))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(span = full) {
+                        ResultRow("▶️", "Cari \"${q.trim()}\" di Play Store", "Pasang app") {
+                            runCatching {
+                                ctx.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q.trim())))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppSlot(a: AppEntry, onClick: () -> Unit, onLong: () -> Unit) {
+    Box(Modifier.height(Store.iconSize.dp + 40.dp)) {
+        AppIconCell(a, onClick = onClick, onLong = onLong, label = true)
+    }
+}
+
+@Composable
+private fun Header(t: String) {
+    Text(t, style = txt(13.sp, FontWeight.SemiBold, Backdrop.on.copy(alpha = 0.7f)), modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun ResultRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
+    GlassBox(Modifier.fillMaxWidth().padding(vertical = 3.dp).elastic(onClick), corner = 18.dp) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, style = txt(20.sp))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(title, style = txt(16.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = txt(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -188,6 +290,7 @@ fun drawerSheet(ctx: Context, a: AppEntry) {
             },
             SheetAction("Tambah ke dock") { if (!Layout.addDock(a.key)) Apps.toast(ctx, "Dock penuh atau sudah ada") },
             SheetAction("Masuk folder…") { folderPick(ctx, a.key, null) },
+            SheetAction("Masuk vault 🔒") { Vault.add(a.key) },
             SheetAction("Info app") { Apps.info(ctx, a.key) },
             SheetAction("Nyahpasang", danger = true) { Apps.uninstall(ctx, a.key) },
         ),
@@ -204,6 +307,7 @@ fun SettingsScreen() {
     var lonS by remember { mutableStateOf(Store.lon.toString()) }
     var placeS by remember { mutableStateOf(Store.place) }
     val access = remember(Ui.screen) { Island.hasAccess(ctx) }
+    val usage = remember(Ui.screen) { Suggest.hasUsageAccess(ctx) }
 
     GlassBox(Modifier.fillMaxSize().blockTouches(), corner = 0.dp, tint = Color.Black.copy(alpha = 0.55f)) {
         LazyColumn(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -272,6 +376,39 @@ fun SettingsScreen() {
                 }
             }
 
+            item { Group("Animasi") }
+            item { Choice("Buka app", Store.openAnim, OpenAnim.entries, { it.label }) { Store.edit { openAnim = it } } }
+            item { Choice("Peralihan halaman", Store.pageFx, PageFx.entries, { it.label }) { Store.edit { pageFx = it } } }
+            item { Toggle("Ikon bernafas", Store.breathe) { Store.edit { breathe = it } } }
+
+            item { Group("Skrin kiri (-1)") }
+            item { Toggle("Papan pemuka di kiri halaman 1", Store.minusOne) { Store.edit { minusOne = it } } }
+
+            item { Group("Cadangan app") }
+            item {
+                Action(if (usage) "Akses penggunaan: AKTIF" else "Beri akses penggunaan (cadangan lebih tepat)") {
+                    Apps.openUsageSettings(ctx)
+                }
+            }
+            item { Note("Tanpa akses, cadangan dibina dari app yang dibuka melalui Origin7 sahaja.") }
+
+            item { Group("Privasi") }
+            item { Action("Buka Vault 🔒 (atau leret kiri pada dock)") { Vault.open(ctx) } }
+            item { Action("Tukar PIN Origin7") { Auth.changePin(ctx) } }
+            item {
+                Action("App mod tetamu (${Store.guestApps.size})") {
+                    Ui.pickMode = PickMode.GUEST
+                    Ui.screen = Screen.PICK
+                }
+            }
+            item { Action("Mula mod tetamu") { Guest.enter(ctx) } }
+            item {
+                Note(
+                    "Vault & mod tetamu guna cap jari/PIN telefon. Jika telefon tiada kunci skrin, " +
+                        "PIN Origin7 digunakan. Had: app masih boleh dibuka dari notifikasi atau Recents.",
+                )
+            }
+
             item { Group("Island") }
             item { Toggle("Tunjuk Island", Store.island) { Store.edit { island = it } } }
             item {
@@ -308,7 +445,7 @@ fun SettingsScreen() {
             }
             item {
                 Spacer(Modifier.height(24.dp))
-                Text("Origin7 Launcher 7.0.1 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
+                Text("Origin7 Launcher 7.0.2 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
                 Spacer(Modifier.height(40.dp))
             }
         }

@@ -82,7 +82,25 @@ fun WidgetView(c: Cell, onLong: () -> Unit) {
         WidgetType.BATTERY -> GlassCard(onLong = onLong) { BatteryFace(wide) }
         WidgetType.FLIP_TIME -> FlipCard(onLong, front = { ClockFace(wide) }, back = { CalendarFace() })
         WidgetType.FLIP_POWER -> FlipCard(onLong, front = { BatteryFace(wide) }, back = { StorageFace() })
+        WidgetType.SUGGEST -> GlassCard(onLong = onLong) { SuggestFace(c.h >= 2) }
         null -> Unit
+    }
+}
+
+@Composable
+fun BoxScope.SuggestFace(labels: Boolean) {
+    val ctx = LocalContext.current
+    val apps = Suggest.list.take(5)
+    if (apps.isEmpty()) {
+        Text("Cadangan akan muncul selepas anda guna beberapa app.", style = txt(12.sp), modifier = Modifier.align(Alignment.CenterStart))
+        return
+    }
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        apps.forEach { a ->
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                AppIconCell(a, onClick = { Apps.launch(ctx, a.key) }, onLong = { drawerSheet(ctx, a) }, label = labels, size = 46.dp)
+            }
+        }
     }
 }
 

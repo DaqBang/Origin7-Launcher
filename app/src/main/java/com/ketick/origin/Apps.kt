@@ -1,6 +1,7 @@
 package com.ketick.origin
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,8 +54,25 @@ object Apps {
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(parts[0], parts[1]))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val r = Ui.launchFrom
+        Ui.launchFrom = null
+        val v = Ui.rootView
+        val opts = if (r != null && v != null) {
+            val x = r.left.toInt()
+            val y = r.top.toInt()
+            val w = r.width.toInt().coerceAtLeast(1)
+            val h = r.height.toInt().coerceAtLeast(1)
+            when (Store.openAnim) {
+                OpenAnim.SCALE -> ActivityOptions.makeScaleUpAnimation(v, x, y, w, h)
+                OpenAnim.REVEAL -> ActivityOptions.makeClipRevealAnimation(v, x, y, w, h)
+                OpenAnim.SYSTEM -> null
+            }
+        } else {
+            null
+        }
         try {
-            ctx.startActivity(i)
+            ctx.startActivity(i, opts?.toBundle())
+            Suggest.record(key)
         } catch (e: Exception) {
             toast(ctx, "Gagal buka app")
         }
@@ -70,6 +88,10 @@ object Apps {
 
     fun openHomeSettings(ctx: Context) {
         if (!start(ctx, Intent(Settings.ACTION_HOME_SETTINGS))) start(ctx, Intent(Settings.ACTION_SETTINGS))
+    }
+
+    fun openUsageSettings(ctx: Context) {
+        start(ctx, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
     fun openListenerSettings(ctx: Context) {

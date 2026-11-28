@@ -19,6 +19,15 @@ enum class WidgetType(val label: String, val sizes: List<Pair<Int, Int>>) {
     BATTERY("Bateri", listOf(2 to 2, 4 to 2)),
     FLIP_TIME("Flip: Jam / Kalendar", listOf(2 to 2, 4 to 2)),
     FLIP_POWER("Flip: Bateri / Storan", listOf(2 to 2, 4 to 2)),
+    SUGGEST("Cadangan app", listOf(4 to 1, 4 to 2)),
+}
+
+enum class PageFx(val label: String) {
+    NONE("Biasa"), DEPTH("Kedalaman"), CUBE("Kubus"), FLIP("Lipat"), CAROUSEL("Karusel")
+}
+
+enum class OpenAnim(val label: String) {
+    SCALE("Membesar dari ikon"), REVEAL("Dedah dari ikon"), SYSTEM("Ikut sistem")
 }
 
 val FOLDER_SIZES = listOf(1 to 1, 2 to 2, 4 to 2)
@@ -98,6 +107,19 @@ object Store {
 
     var firstRun by mutableStateOf(true)
 
+    // Fasa 2
+    var pageFx by mutableStateOf(PageFx.DEPTH)
+    var openAnim by mutableStateOf(OpenAnim.SCALE)
+    var breathe by mutableStateOf(false)
+    var minusOne by mutableStateOf(true)
+    val vault = mutableStateListOf<String>()
+    var vaultPin by mutableStateOf("")
+    var guest by mutableStateOf(false)
+    val guestApps = mutableStateListOf<String>()
+    var notes by mutableStateOf("")
+    var stepDay by mutableStateOf("")
+    var stepBase by mutableStateOf(0)
+
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         sp = ctx.getSharedPreferences("origin", Context.MODE_PRIVATE)
@@ -121,6 +143,18 @@ object Store {
         lon = sp.getString("lon", null)?.toDoubleOrNull() ?: 101.6869
         place = sp.getString("place", null) ?: "Kuala Lumpur"
 
+        pageFx = sp.getString("pageFx", null)?.let { v -> PageFx.entries.firstOrNull { it.name == v } } ?: PageFx.DEPTH
+        openAnim = sp.getString("openAnim", null)?.let { v -> OpenAnim.entries.firstOrNull { it.name == v } } ?: OpenAnim.SCALE
+        breathe = sp.getBoolean("breathe", false)
+        minusOne = sp.getBoolean("minusOne", true)
+        vault.addAll(lines("vault"))
+        vaultPin = sp.getString("vaultPin", "") ?: ""
+        guest = sp.getBoolean("guest", false)
+        guestApps.addAll(lines("guestApps"))
+        notes = sp.getString("notes", "") ?: ""
+        stepDay = sp.getString("stepDay", "") ?: ""
+        stepBase = sp.getInt("stepBase", 0)
+
         runCatching {
             val arr = JSONArray(sp.getString("cells", "[]"))
             for (i in 0 until arr.length()) cellOf(arr.getJSONObject(i))?.let { cells.add(it) }
@@ -133,6 +167,8 @@ object Store {
             cells.add(Cell(newId(), CellType.WIDGET, 0, 2, 2, 2, 2, widget = WidgetType.WEATHER))
         }
     }
+
+    private fun lines(k: String) = (sp.getString(k, "") ?: "").split("\n").filter { it.isNotBlank() }
 
     fun edit(block: Store.() -> Unit) {
         block()
@@ -163,6 +199,17 @@ object Store {
             .putString("lat", lat.toString())
             .putString("lon", lon.toString())
             .putString("place", place)
+            .putString("pageFx", pageFx.name)
+            .putString("openAnim", openAnim.name)
+            .putBoolean("breathe", breathe)
+            .putBoolean("minusOne", minusOne)
+            .putString("vault", vault.joinToString("\n"))
+            .putString("vaultPin", vaultPin)
+            .putBoolean("guest", guest)
+            .putString("guestApps", guestApps.joinToString("\n"))
+            .putString("notes", notes)
+            .putString("stepDay", stepDay)
+            .putInt("stepBase", stepBase)
             .apply()
     }
 
@@ -339,6 +386,18 @@ object Layout {
             Store.cells.add(c.copy(page = p, x = x, y = y, w = w, h = h))
         }
         Store.save()
+    }
+
+    /** Buang app dari home, folder & dock (bila masuk vault). */
+    fun purge(key: String) {
+        Store.cells.removeAll { it.type == CellType.APP && it.app == key }
+        Store.cells.toList().filter { it.type == CellType.FOLDER && key in it.apps }.forEach { f ->
+            val i = Store.cells.indexOfFirst { it.id == f.id }
+            if (i >= 0) Store.cells[i] = f.copy(apps = f.apps - key)
+        }
+        Store.dock.remove(key)
+        Store.save()
+        trim()
     }
 
     /** Buang app yang sudah dinyahpasang. */

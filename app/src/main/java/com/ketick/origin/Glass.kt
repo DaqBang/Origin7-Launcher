@@ -19,6 +19,12 @@ import android.net.Uri
 import android.util.LruCache
 import android.view.WindowManager
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -383,10 +389,25 @@ fun AppIcon(app: AppEntry, size: Dp) {
         if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, app, px) }
     }
     val shape = RoundedCornerShape(percent = 28)
+    val breath = if (Store.breathe) {
+        val t = rememberInfiniteTransition(label = "breath")
+        val dur = 2200 + (app.key.hashCode() and 0x3FF)
+        t.animateFloat(1f, 1.045f, infiniteRepeatable(tween(dur, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+    } else {
+        null
+    }
+    val mod = Modifier
+        .size(size)
+        .graphicsLayer {
+            val s = breath?.value ?: 1f
+            scaleX = s
+            scaleY = s
+        }
+        .clip(shape)
     val b = bmp
     if (b == null) {
-        Box(Modifier.size(size).clip(shape).background(Color.White.copy(alpha = 0.15f)))
+        Box(mod.background(Color.White.copy(alpha = 0.15f)))
     } else {
-        Image(b, null, Modifier.size(size).clip(shape))
+        Image(b, null, mod)
     }
 }

@@ -60,6 +60,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
 
 @Composable
@@ -68,14 +76,16 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val byKey = remember(apps) { apps.associateBy { it.key } }
-    val pager = rememberPagerState { Store.pages }
+    // #20 halaman 0 = skrin -1 bila aktif.
+    val off = if (Store.minusOne) 1 else 0
+    val pager = key(off) { rememberPagerState(initialPage = off) { Store.pages + off } }
     val activeU by rememberUpdatedState(active)
-    val pageU by rememberUpdatedState(pager.currentPage)
+    val pageU by rememberUpdatedState(pager.currentPage - off)
     val swipePx = with(density) { 80.dp.toPx() }
 
     // Butang Home semasa di home: balik ke halaman pertama.
     LaunchedEffect(Ui.homeTick) {
-        if (Ui.homeTick > 0) pager.animateScrollToPage(0)
+        if (Ui.homeTick > 0) pager.animateScrollToPage(off)
     }
 
     Box(
@@ -100,7 +110,7 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
                     if (consumed || Ui.moving != null) return@awaitEachGesture
                     val d = pos - start
                     when {
-                        d.getDistance() < viewConfiguration.touchSlop && upTime - down.uptimeMillis > 500 -> {
+                        d.getDistance() < viewConfiguration.touchSlop && upTime - down.uptimeMillis > 500 && pageU >= 0 -> {
                             if (Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             homeSheet(ctx, pageU)
                         }
@@ -119,10 +129,23 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 beyondViewportPageCount = 1,
             ) { page ->
-                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                    val cw = constraints.maxWidth / Store.cols.toFloat()
-                    val ch = constraints.maxHeight / Store.rows.toFloat()
-                    PageGrid(page, cw, ch, byKey)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val o = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                            pageFx(o)
+                        },
+                ) {
+                    if (page < off) {
+                        Dashboard()
+                    } else {
+                        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+                            val cw = constraints.maxWidth / Store.cols.toFloat()
+                            val ch = constraints.maxHeight / Store.rows.toFloat()
+                            PageGrid(page - off, cw, ch, byKey)
+                        }
+                    }
                 }
             }
             PageDots(pager)
@@ -130,6 +153,43 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
         }
         Box(Modifier.statusBarsPadding()) { IslandView() }
         MoveBanner()
+    }
+}
+
+// ---------- #12 Peralihan halaman ----------
+
+private fun GraphicsLayerScope.pageFx(raw: Float) {
+    val o = raw.coerceIn(-1f, 1f)
+    val a = abs(o)
+    when (Store.pageFx) {
+        PageFx.NONE -> Unit
+        PageFx.DEPTH -> if (o > 0f) {
+            // Halaman keluar tenggelam ke belakang.
+            translationX = size.width * o
+            alpha = 1f - o
+            val s = 1f - 0.22f * o
+            scaleX = s
+            scaleY = s
+        }
+        PageFx.CUBE -> {
+            cameraDistance = 14f * density
+            transformOrigin = TransformOrigin(if (o > 0f) 1f else 0f, 0.5f)
+            rotationY = -70f * o
+        }
+        PageFx.FLIP -> {
+            cameraDistance = 16f * density
+            translationX = size.width * o
+            rotationY = 180f * o
+            alpha = if (a < 0.5f) 1f else 0f
+        }
+        PageFx.CAROUSEL -> {
+            val s = 1f - 0.16f * a
+            scaleX = s
+            scaleY = s
+            alpha = 1f - 0.35f * a
+            cameraDistance = 14f * density
+            rotationY = 22f * o
+        }
     }
 }
 
@@ -242,7 +302,8 @@ private fun PageDots(pager: PagerState) {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        repeat(Store.pages) { i ->
+        val off = if (Store.minusOne) 1 else 0
+        repeat(Store.pages + off) { i ->
             val cur = i == pager.currentPage
             val w by animateDpAsState(if (cur) 16.dp else 6.dp, spring(dampingRatio = 0.6f, stiffness = 400f), label = "dot")
             Box(
@@ -261,11 +322,24 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
     val ctx = LocalContext.current
     val apps = Store.dock.mapNotNull { byKey[it] }
     val icon = Store.iconSize.dp
+    val density = LocalDensity.current
+    val thr = with(density) { 90.dp.toPx() }
     GlassBox(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .height(icon + 30.dp),
+            .height(icon + 30.dp)
+            .pointerInput(Unit) {
+                // #18 Leret kiri pada dock = buka Vault.
+                var acc = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { acc = 0f },
+                    onDragEnd = { if (acc < -thr) Vault.open(ctx) },
+                ) { ch, dx ->
+                    acc += dx
+                    ch.consume()
+                }
+            },
         corner = 32.dp,
     ) {
         if (apps.isEmpty()) {
@@ -306,12 +380,19 @@ fun AppIconCell(
     label: Boolean = Store.labels,
     size: Dp = Store.iconSize.dp,
 ) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
     Column(
-        Modifier.fillMaxSize().elastic(onClick, onLong),
+        Modifier.fillMaxSize().elastic(
+            {
+                Ui.launchFrom = bounds
+                onClick()
+            },
+            onLong,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        AppIcon(app, size)
+        Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) { AppIcon(app, size) }
         if (label) {
             Spacer(Modifier.height(5.dp))
             Text(

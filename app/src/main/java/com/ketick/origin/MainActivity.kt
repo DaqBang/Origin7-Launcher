@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
+        Suggest.init(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -92,17 +93,22 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent { Root(apps.value) }
+        Ui.rootView = window.decorView
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
         Tilt.start(this)
+        Steps.start(this)
         Ui.enterTick++
     }
 
     override fun onPause() {
         Tilt.stop(this)
+        Steps.stop(this)
+        // Vault dikunci semula bila keluar launcher.
+        if (Ui.screen == Screen.VAULT || Ui.screen == Screen.PICK) Ui.screen = Screen.HOME
         super.onPause()
     }
 
@@ -124,6 +130,7 @@ class MainActivity : ComponentActivity() {
             val list = withContext(Dispatchers.IO) { Apps.load(this@MainActivity) }
             apps.value = list
             if (list.isEmpty()) return@launch
+            Suggest.refresh(this@MainActivity, list)
             Layout.prune(list.map { it.key }.toSet())
             if (Store.firstRun) {
                 Apps.defaultDock(this@MainActivity, list).take(Store.MAX_DOCK).forEach { Layout.addDock(it) }
@@ -138,6 +145,10 @@ class MainActivity : ComponentActivity() {
 private fun Root(apps: List<AppEntry>) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val byKey = remember(apps) { apps.associateBy { it.key } }
+    // App yang boleh dilihat: vault disorok; mod tetamu hanya app dibenarkan.
+    val visible = remember(apps, Store.vault.toList(), Store.guest, Store.guestApps.toList()) {
+        if (Store.guest) apps.filter { it.key in Store.guestApps } else apps.filter { it.key !in Store.vault }
+    }
 
     // Bina semula wallpaper bila sumber/gambar berubah, atau bila siang<->malam bertukar.
     val night = remember { mutableStateOf(Backdrop.isNight()) }
@@ -160,6 +171,15 @@ private fun Root(apps: List<AppEntry>) {
         }
     }
 
+    if (Store.guest) {
+        Box(Modifier.fillMaxSize()) {
+            BackdropLayer()
+            GuestHome(byKey)
+            PromptHost()
+        }
+        return
+    }
+
     Box(Modifier.fillMaxSize()) {
         BackdropLayer()
         HomeScreen(apps, active = Ui.screen == Screen.HOME && Ui.openFolder == null)
@@ -168,13 +188,23 @@ private fun Root(apps: List<AppEntry>) {
             visible = Ui.screen == Screen.DRAWER,
             enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it / 4 } + fadeIn(),
             exit = slideOutVertically { it / 4 } + fadeOut(),
-        ) { DrawerScreen(apps) }
+        ) { DrawerScreen(visible) }
 
         AnimatedVisibility(
             visible = Ui.screen == Screen.SETTINGS,
             enter = scaleIn(spring(dampingRatio = 0.75f, stiffness = 320f), initialScale = 0.92f) + fadeIn(),
             exit = scaleOut(targetScale = 0.94f) + fadeOut(),
         ) { SettingsScreen() }
+
+        AnimatedVisibility(
+            visible = Ui.screen == Screen.VAULT,
+            enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 300f), initialScale = 0.9f) + fadeIn(),
+            exit = fadeOut(),
+        ) { VaultScreen(byKey) }
+
+        AnimatedVisibility(visible = Ui.screen == Screen.PICK, enter = fadeIn(), exit = fadeOut()) {
+            PickScreen(apps)
+        }
 
         FolderOverlay(byKey)
         PromptHost()

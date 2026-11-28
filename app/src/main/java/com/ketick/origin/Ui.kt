@@ -55,15 +55,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
+import android.view.View
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-enum class Screen { HOME, DRAWER, SETTINGS }
+enum class Screen { HOME, DRAWER, SETTINGS, VAULT, PICK }
 
 data class SheetAction(val label: String, val danger: Boolean = false, val run: () -> Unit)
 data class Sheet(val title: String, val actions: List<SheetAction>)
-data class Prompt(val title: String, val initial: String, val onDone: (String) -> Unit)
+data class Prompt(val title: String, val initial: String, val password: Boolean = false, val onDone: (String) -> Unit)
 
 /** Keadaan UI global. */
 object Ui {
@@ -80,6 +86,11 @@ object Ui {
     var homeTick by mutableIntStateOf(0)
 
     var pickWallpaper: () -> Unit = {}
+    var pickMode by mutableStateOf(PickMode.VAULT)
+
+    /** Kedudukan ikon terakhir yang diketuk (untuk animasi buka app). */
+    var launchFrom: Rect? = null
+    var rootView: View? = null
 
     fun closeAll() {
         sheet = null
@@ -221,6 +232,8 @@ fun PromptHost() {
                     singleLine = true,
                     textStyle = txt(18.sp, color = Color.White),
                     cursorBrush = SolidColor(accent()),
+                    visualTransformation = if (p.password) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (p.password) KeyboardType.NumberPassword else KeyboardType.Text),
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
