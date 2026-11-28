@@ -160,7 +160,7 @@ fun Dashboard() {
                 Quick("🔊", "Bunyi") { open(ctx, Intent(Settings.Panel.ACTION_VOLUME)) }
                 Quick("🔵", "Bluetooth") { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 Quick(if (Torch.on) "🔦" else "🔦", if (Torch.on) "Lampu: ON" else "Lampu") { Torch.toggle(ctx) }
-                Quick("☀️", "Paparan") { open(ctx, Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                Quick("🎛", "Panel") { Ui.control = true }
             }
         }
 

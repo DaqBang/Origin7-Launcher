@@ -164,6 +164,8 @@ private fun Root(apps: List<AppEntry>) {
     BackHandler(enabled = true) {
         when {
             Ui.prompt != null -> Ui.prompt = null
+            Ui.control -> Ui.control = false
+            Ui.edit -> Ui.edit = false
             Ui.sheet != null -> Ui.sheet = null
             Ui.openFolder != null -> Ui.openFolder = null
             Ui.moving != null -> Ui.moving = null
@@ -194,7 +196,7 @@ private fun Root(apps: List<AppEntry>) {
             visible = Ui.screen == Screen.SETTINGS,
             enter = scaleIn(spring(dampingRatio = 0.75f, stiffness = 320f), initialScale = 0.92f) + fadeIn(),
             exit = scaleOut(targetScale = 0.94f) + fadeOut(),
-        ) { SettingsScreen() }
+        ) { SettingsScreen(visible) }
 
         AnimatedVisibility(
             visible = Ui.screen == Screen.VAULT,
@@ -207,6 +209,7 @@ private fun Root(apps: List<AppEntry>) {
         }
 
         FolderOverlay(byKey)
+        ControlPanel()
         PromptHost()
         SheetHost()
     }

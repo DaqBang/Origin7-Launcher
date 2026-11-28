@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
@@ -120,6 +121,14 @@ object Store {
     var stepDay by mutableStateOf("")
     var stepBase by mutableStateOf(0)
 
+    // Fasa 3
+    val corners = mutableStateMapOf<Corner, String>()
+    var dblTap by mutableStateOf(GestureAct.LOCK)
+    var swipeDown by mutableStateOf(GestureAct.NOTIF)
+    var iconPack by mutableStateOf("")
+    var iconShape by mutableStateOf(IconShape.SQUIRCLE)
+    var themedIcons by mutableStateOf(false)
+
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         sp = ctx.getSharedPreferences("origin", Context.MODE_PRIVATE)
@@ -154,6 +163,13 @@ object Store {
         notes = sp.getString("notes", "") ?: ""
         stepDay = sp.getString("stepDay", "") ?: ""
         stepBase = sp.getInt("stepBase", 0)
+        Corner.entries.forEach { c -> sp.getString("corner_${c.name}", null)?.takeIf { it.isNotEmpty() }?.let { corners[c] = it } }
+        dblTap = sp.getString("dblTap", null)?.let { v -> GestureAct.entries.firstOrNull { it.name == v } } ?: GestureAct.LOCK
+        swipeDown = sp.getString("swipeDown", null)?.let { v -> GestureAct.entries.firstOrNull { it.name == v } }
+            ?: if (sp.getBoolean("pullNotif", true)) GestureAct.NOTIF else GestureAct.NONE
+        iconPack = sp.getString("iconPack", "") ?: ""
+        iconShape = sp.getString("iconShape", null)?.let { v -> IconShape.entries.firstOrNull { it.name == v } } ?: IconShape.SQUIRCLE
+        themedIcons = sp.getBoolean("themedIcons", false)
 
         runCatching {
             val arr = JSONArray(sp.getString("cells", "[]"))
@@ -210,6 +226,12 @@ object Store {
             .putString("notes", notes)
             .putString("stepDay", stepDay)
             .putInt("stepBase", stepBase)
+            .putString("dblTap", dblTap.name)
+            .putString("swipeDown", swipeDown.name)
+            .putString("iconPack", iconPack)
+            .putString("iconShape", iconShape.name)
+            .putBoolean("themedIcons", themedIcons)
+            .also { e -> Corner.entries.forEach { c -> e.putString("corner_${c.name}", corners[c] ?: "") } }
             .apply()
     }
 

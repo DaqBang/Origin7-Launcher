@@ -1,6 +1,10 @@
 package com.ketick.origin
 
 import android.Manifest
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -132,6 +136,15 @@ fun DrawerScreen(apps: List<AppEntry>) {
     val ctx = LocalContext.current
     val kb = LocalSoftwareKeyboardController.current
     var q by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (Ui.focusSearch) {
+            Ui.focusSearch = false
+            delay(200)
+            focus.requestFocus()
+            kb?.show()
+        }
+    }
     val results = remember(apps, q) { filterApps(apps, q) }
     val calc = remember(q) { Calc.eval(q) }
     val unit = remember(q) { Units.convert(q) }
@@ -166,7 +179,7 @@ fun DrawerScreen(apps: List<AppEntry>) {
                         cursorBrush = SolidColor(accent()),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { results.firstOrNull()?.let { launch(it) } }),
-                        modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 18.dp),
+                        modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 18.dp).focusRequester(focus),
                         decorationBox = { inner ->
                             Box {
                                 if (q.isEmpty()) Text("Cari app, kenalan, tetapan, kira…", style = txt(16.sp, color = Backdrop.on.copy(alpha = 0.55f)))
@@ -281,6 +294,17 @@ private fun ResultRow(icon: String, title: String, sub: String, onClick: () -> U
     }
 }
 
+fun cornerSheet(c: Corner, apps: List<AppEntry>) {
+    Ui.sheet = Sheet(
+        "${c.glyph} ${c.label}",
+        GestureAct.entries.map { a ->
+            SheetAction(a.label) { Store.edit { if (a == GestureAct.NONE) corners.remove(c) else corners[c] = "ACT:" + a.name } }
+        } + SheetAction("Buka app…") {
+            Ui.sheet = Sheet("App untuk bucu ${c.label}", apps.map { a -> SheetAction(a.label) { Store.edit { corners[c] = "APP:" + a.key } } })
+        },
+    )
+}
+
 fun drawerSheet(ctx: Context, a: AppEntry) {
     Ui.sheet = Sheet(
         a.label,
@@ -300,8 +324,10 @@ fun drawerSheet(ctx: Context, a: AppEntry) {
 // ---------- Tetapan ----------
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(apps: List<AppEntry>) {
     val ctx = LocalContext.current
+    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val packs = remember(Ui.screen) { IconPack.available(ctx) }
     val scope = rememberCoroutineScope()
     var latS by remember { mutableStateOf(Store.lat.toString()) }
     var lonS by remember { mutableStateOf(Store.lon.toString()) }
@@ -339,6 +365,17 @@ fun SettingsScreen() {
                 }
             }
             item { Choice("Saiz ikon", Store.iconSize, listOf(48, 52, 56, 62), { "$it" }) { Store.edit { iconSize = it } } }
+            item { Choice("Bentuk ikon", Store.iconShape, IconShape.entries, { it.label }) { Store.edit { iconShape = it } } }
+            item {
+                Row2("Pek ikon", packs.firstOrNull { it.pkg == Store.iconPack }?.label ?: "Tiada") {
+                    Ui.sheet = Sheet(
+                        if (packs.isEmpty()) "Tiada pek ikon dipasang (cari \"icon pack\" di Play Store)" else "Pek ikon",
+                        listOf(SheetAction("Tiada (ikon asal)") { Store.edit { iconPack = "" } }) +
+                            packs.map { p -> SheetAction(p.label) { Store.edit { iconPack = p.pkg } } },
+                    )
+                }
+            }
+            item { Toggle("Ikon bertema (warna wallpaper)", Store.themedIcons) { Store.edit { themedIcons = it } } }
             item { Toggle("Label nama app", Store.labels) { Store.edit { labels = it } } }
 
             item { Group("Wallpaper") }
@@ -409,6 +446,15 @@ fun SettingsScreen() {
                 )
             }
 
+            item { Group("Panel kawalan") }
+            item { Action("Buka panel kawalan") { Ui.screen = Screen.HOME; Ui.control = true } }
+            item {
+                Action(if (Sys.canWrite(ctx)) "Kecerahan & putaran: DIBENARKAN" else "Benarkan kecerahan & putaran") { Sys.askWrite(ctx) }
+            }
+            item {
+                Action(if (Sys.dndAccess(ctx)) "Jangan Ganggu: DIBENARKAN" else "Benarkan Jangan Ganggu & senyap") { Sys.askDnd(ctx) }
+            }
+
             item { Group("Island") }
             item { Toggle("Tunjuk Island", Store.island) { Store.edit { island = it } } }
             item {
@@ -418,7 +464,27 @@ fun SettingsScreen() {
             }
 
             item { Group("Gestur") }
-            item { Toggle("Leret bawah = notifikasi", Store.pullNotif) { Store.edit { pullNotif = it } } }
+            item { Choice("Leret bawah", Store.swipeDown, GestureAct.entries, { it.label }) { Store.edit { swipeDown = it } } }
+            item { Choice("Ketuk dua kali", Store.dblTap, GestureAct.entries, { it.label }) { Store.edit { dblTap = it } } }
+            item { Note("Cubit masuk pada home = mod edit · cubit keluar = keluar") }
+            item { Group("Gestur bucu") }
+            item { Note("Tarik dari bucu skrin ke tengah. Bucu kosong tak aktif.") }
+            Corner.entries.forEach { c ->
+                item {
+                    Row2("${c.glyph} ${c.label}", cornerLabel(Store.corners[c] ?: "", byKey)) { cornerSheet(c, apps) }
+                }
+            }
+            item {
+                Action(if (LockService.enabled) "Kunci skrin: AKTIF" else "Hidupkan kunci skrin (Kebolehcapaian)") {
+                    LockService.openSettings(ctx)
+                }
+            }
+            item {
+                Note(
+                    "Untuk ketuk dua kali / bucu kunci skrin: Kebolehcapaian > Origin7 Lock. Jika dihalang " +
+                        "(tetapan terhad), buka Info app Origin7 > ⋮ > Benarkan tetapan terhad.",
+                )
+            }
             item { Toggle("Getaran", Store.haptics) { Store.edit { haptics = it } } }
             item { Note("Leret atas = drawer · tekan lama ruang kosong = menu home · tekan lama item = menu item") }
 
@@ -445,7 +511,7 @@ fun SettingsScreen() {
             }
             item {
                 Spacer(Modifier.height(24.dp))
-                Text("Origin7 Launcher 7.0.2 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
+                Text("Origin7 Launcher 7.0.3 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
                 Spacer(Modifier.height(40.dp))
             }
         }

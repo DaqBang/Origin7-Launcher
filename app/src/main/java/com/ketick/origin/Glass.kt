@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -373,11 +374,15 @@ object AppIcons {
 
     fun cached(key: String): ImageBitmap? = cache.get(key)
 
-    fun load(ctx: Context, app: AppEntry, px: Int): ImageBitmap? {
-        cache.get(app.key)?.let { return it }
+    /** [sig] = pek|tema|aksen, supaya cache berubah bila tetapan ikon berubah. */
+    fun load(ctx: Context, app: AppEntry, px: Int, sig: String, accent: Int): ImageBitmap? {
+        val k = app.key + "|" + sig
+        cache.get(k)?.let { return it }
         return runCatching {
-            ctx.packageManager.getActivityIcon(ComponentName(app.pkg, app.cls)).toBitmap(px, px).asImageBitmap()
-        }.getOrNull()?.also { cache.put(app.key, it) }
+            val d = baseIcon(ctx, app) ?: error("tiada ikon")
+            val bmp = if (Store.themedIcons) themedIcon(d, px, accent) else d.toBitmap(px, px)
+            bmp.asImageBitmap()
+        }.getOrNull()?.also { cache.put(k, it) }
     }
 }
 
@@ -385,10 +390,12 @@ object AppIcons {
 fun AppIcon(app: AppEntry, size: Dp) {
     val ctx = LocalContext.current
     val px = with(LocalDensity.current) { 64.dp.roundToPx() }
-    val bmp by produceState(AppIcons.cached(app.key), app.key) {
-        if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, app, px) }
+    val acc = if (Store.themedIcons) accent().toArgb() else 0
+    val sig = "${Store.iconPack}|${Store.themedIcons}|$acc"
+    val bmp by produceState(AppIcons.cached(app.key + "|" + sig), app.key, sig) {
+        if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, app, px, sig, acc) }
     }
-    val shape = RoundedCornerShape(percent = 28)
+    val shape = Store.iconShape.shape()
     val breath = if (Store.breathe) {
         val t = rememberInfiniteTransition(label = "breath")
         val dur = 2200 + (app.key.hashCode() and 0x3FF)

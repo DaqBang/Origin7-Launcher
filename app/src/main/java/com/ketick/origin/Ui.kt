@@ -87,6 +87,9 @@ object Ui {
 
     var pickWallpaper: () -> Unit = {}
     var pickMode by mutableStateOf(PickMode.VAULT)
+    var control by mutableStateOf(false)
+    var edit by mutableStateOf(false)
+    var focusSearch by mutableStateOf(false)
 
     /** Kedudukan ikon terakhir yang diketuk (untuk animasi buka app). */
     var launchFrom: Rect? = null
@@ -97,6 +100,8 @@ object Ui {
         prompt = null
         moving = null
         openFolder = null
+        control = false
+        edit = false
         screen = Screen.HOME
     }
 }

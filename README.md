@@ -26,6 +26,13 @@ Launcher peribadi Ketick gaya "OriginOS 7" untuk **Redmi Turbo 5 Max** (Android 
 
 (16 & 17 = AI, ditangguh.)
 
+## Ciri fasa 3
+21. **Panel kawalan**: Internet, Bluetooth, lampu suluh, Jangan Ganggu, mod bunyi, putaran, kamera, kunci + gelangsar kecerahan, media, dering
+22. **Ketuk dua kali** = kunci skrin (Accessibility "Origin7 Lock") atau tindakan lain
+23. **Gestur bucu** (4 bucu: app atau tindakan), **cubit** = mod edit, **leret bawah** boleh pilih tindakan
+24. **Pek ikon** (ADW/Nova/GO) + 5 bentuk ikon
+25. **Ikon bertema** ikut warna wallpaper (guna ikon monokrom Android 13)
+
 ## Guna
 | Aksi | Hasil |
 |---|---|

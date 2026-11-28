@@ -60,6 +60,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -88,41 +95,112 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
         if (Ui.homeTick > 0) pager.animateScrollToPage(off)
     }
 
+    val zonePx = with(density) { 84.dp.toPx() }
+    val firePx = with(density) { 110.dp.toPx() }
+    val tapSlop = with(density) { 48.dp.toPx() }
+    var drag by remember { mutableStateOf<CornerDrag?>(null) }
+    val editScale by animateFloatAsState(if (Ui.edit) 0.84f else 1f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "edit")
+
     Box(
         Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
+                var lastTap = 0L
+                var lastPos = Offset.Zero
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!activeU) return@awaitEachGesture
                     val start = down.position
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+
+                    // #23 Gestur bucu: tangkap awal supaya pager tak bergerak.
+                    val corner = if (Ui.edit || Ui.moving != null) null
+                    else cornerAt(start, w, h, zonePx)?.takeIf { !Store.corners[it].isNullOrEmpty() }
+                    if (corner != null) {
+                        down.consume()
+                        var armed = false
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            val dist = (ch.position - start).getDistance()
+                            val nowArmed = dist > firePx
+                            if (nowArmed && !armed && Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            armed = nowArmed
+                            drag = if (dist > viewConfiguration.touchSlop) CornerDrag(corner, cornerOrigin(corner, w, h), dist, armed) else null
+                            if (!ch.pressed) break
+                        }
+                        drag = null
+                        if (armed) Gestures.runCorner(ctx, corner)
+                        return@awaitEachGesture
+                    }
+
                     var pos = start
                     var consumed = false
                     var upTime = down.uptimeMillis
+                    var pinch0 = 0f
+                    var pinch = 1f
                     while (true) {
                         val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        pos = ch.position
-                        upTime = ch.uptimeMillis
-                        if (ch.isConsumed) consumed = true
-                        if (!ch.pressed) break
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            val d = (pressed[0].position - pressed[1].position).getDistance()
+                            if (pinch0 == 0f) pinch0 = d else if (pinch0 > 0f) pinch = d / pinch0
+                        }
+                        ev.changes.firstOrNull { it.id == down.id }?.let { ch ->
+                            pos = ch.position
+                            upTime = ch.uptimeMillis
+                            if (ch.isConsumed) consumed = true
+                        }
+                        if (pressed.isEmpty()) break
+                    }
+                    // Cubit masuk = mod edit, cubit keluar = keluar.
+                    if (pinch0 > 0f) {
+                        if (pinch < 0.75f) Ui.edit = true else if (pinch > 1.3f) Ui.edit = false
+                        return@awaitEachGesture
                     }
                     if (consumed || Ui.moving != null) return@awaitEachGesture
                     val d = pos - start
+                    val still = d.getDistance() < viewConfiguration.touchSlop
+                    val dur = upTime - down.uptimeMillis
                     when {
-                        d.getDistance() < viewConfiguration.touchSlop && upTime - down.uptimeMillis > 500 && pageU >= 0 -> {
+                        still && dur > 500 && pageU >= 0 -> {
                             if (Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             homeSheet(ctx, pageU)
                         }
+                        still && dur < 260 -> {
+                            // #22 Ketuk dua kali.
+                            if (upTime - lastTap < 330 && (pos - lastPos).getDistance() < tapSlop) {
+                                lastTap = 0L
+                                if (!Ui.edit) Gestures.perform(ctx, Store.dblTap)
+                            } else {
+                                lastTap = upTime
+                                lastPos = pos
+                            }
+                        }
+                        Ui.edit -> Unit
                         abs(d.y) > swipePx && abs(d.y) > abs(d.x) * 1.4f -> {
-                            if (d.y < 0) Ui.screen = Screen.DRAWER
-                            else if (Store.pullNotif) Apps.expandNotifications(ctx)
+                            if (d.y < 0) Ui.screen = Screen.DRAWER else Gestures.perform(ctx, Store.swipeDown)
                         }
                     }
                 }
             },
     ) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        // Halang gestur "back" sistem di bucu yang ada tindakan.
+        Corner.entries.forEach { c ->
+            if (!Store.corners[c].isNullOrEmpty()) Box(Modifier.align(c.alignment()).size(84.dp).systemGestureExclusion())
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = editScale
+                    scaleY = editScale
+                }
+                .systemBarsPadding(),
+        ) {
             if (Store.island) Spacer(Modifier.height(52.dp))
             HorizontalPager(
                 state = pager,
@@ -135,7 +213,16 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
                         .graphicsLayer {
                             val o = (pager.currentPage - page) + pager.currentPageOffsetFraction
                             pageFx(o)
-                        },
+                        }
+                        .then(
+                            if (Ui.edit) {
+                                Modifier
+                                    .padding(4.dp)
+                                    .border(1.5.dp, Backdrop.on.copy(alpha = 0.45f), RoundedCornerShape(28.dp))
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     if (page < off) {
                         Dashboard()
@@ -153,6 +240,59 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
         }
         Box(Modifier.statusBarsPadding()) { IslandView() }
         MoveBanner()
+        if (Ui.edit) EditBar(ctx, pageU)
+
+        drag?.let { dr ->
+            val col = if (dr.armed) accent() else Backdrop.on
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(col.copy(alpha = 0.12f), radius = dr.dist, center = dr.origin)
+                drawCircle(col, radius = dr.dist, center = dr.origin, style = Stroke(2.dp.toPx()))
+                drawCircle(
+                    col.copy(alpha = 0.5f),
+                    radius = firePx,
+                    center = dr.origin,
+                    style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))),
+                )
+            }
+            GlassBox(Modifier.align(Alignment.Center), corner = 22.dp, tint = Color.Black.copy(alpha = 0.5f)) {
+                Text(
+                    (if (dr.armed) "Lepas › " else "Tarik › ") + cornerLabel(Store.corners[dr.corner] ?: "", byKey),
+                    style = txt(15.sp, FontWeight.SemiBold, Color.White),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+private data class CornerDrag(val corner: Corner, val origin: Offset, val dist: Float, val armed: Boolean)
+
+/** Bar mod edit (cubit masuk). */
+@Composable
+private fun EditBar(ctx: Context, page: Int) {
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
+        GlassBox(corner = 28.dp, tint = Color.Black.copy(alpha = 0.5f)) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                EditBtn("🧩", "Widget") {
+                    Ui.sheet = Sheet("Widget", WidgetType.entries.map { t -> SheetAction(t.label) { Layout.addWidget(t, page.coerceAtLeast(0)) } })
+                }
+                EditBtn("🖼", "Wallpaper") { wallpaperSheet() }
+                EditBtn("➕", "Halaman") { Store.edit { pages += 1 } }
+                EditBtn("⚙", "Tetapan") {
+                    Ui.edit = false
+                    Ui.screen = Screen.SETTINGS
+                }
+                EditBtn("✓", "Siap") { Ui.edit = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditBtn(icon: String, label: String, onClick: () -> Unit) {
+    Column(Modifier.elastic(onClick).padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(icon, style = txt(20.sp, color = Color.White))
+        Text(label, style = txt(10.sp, color = Color.White))
     }
 }
 
@@ -582,6 +722,8 @@ fun homeSheet(ctx: Context, page: Int) {
             },
             SheetAction("Tambah halaman") { Store.edit { pages += 1 } },
             SheetAction("Wallpaper…") { wallpaperSheet() },
+            SheetAction("Mod edit") { Ui.edit = true },
+            SheetAction("Panel kawalan") { Ui.control = true },
             SheetAction("Tetapan Origin7") { Ui.screen = Screen.SETTINGS },
         ),
     )
