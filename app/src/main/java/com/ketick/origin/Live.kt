@@ -37,7 +37,7 @@ object Ripples {
     private const val LIFE = 1.6f
 
     fun add(p: Offset) {
-        if (!Store.ripple) return
+        if (!Look.ripple) return
         xs[idx] = p.x
         ys[idx] = p.y
         t0[idx] = System.nanoTime()
@@ -160,8 +160,14 @@ object Aurora {
 
     fun accent(): Color = cur[1]
 
+    /** Gerakan dikurangkan: terus ke warna sasaran, tiada peralihan. */
+    fun snap() {
+        val t = palette()
+        for (i in 0..3) cur[i] = t[i]
+    }
+
     fun apply(sh: RuntimeShader, origin: Offset, w: Float, h: Float) {
-        val tilt = if (Store.parallax) Tilt.offset else Offset.Zero
+        val tilt = if (Look.parallax) Tilt.offset else Offset.Zero
         sh.setFloatUniform("res", w, h)
         sh.setFloatUniform("origin", origin.x, origin.y)
         sh.setFloatUniform("time", Fx.seconds)
@@ -177,9 +183,14 @@ object Aurora {
 /** Pemacu bingkai: jalan bila wallpaper hidup, atau sementara riak aktif. */
 @Composable
 fun FrameDriver(resumed: Boolean) {
-    val live = Store.wallSource == WallSource.LIVE
-    LaunchedEffect(resumed, live, Ripples.last) {
+    // Gerakan dikurangkan: aurora dilukis statik (satu bingkai), tiada gelung.
+    val live = Store.wallSource == WallSource.LIVE && Look.liveMotion
+    LaunchedEffect(resumed, live, Ripples.last, Look.reduced) {
         if (!resumed) return@LaunchedEffect
+        if (Store.wallSource == WallSource.LIVE && !live) {
+            Aurora.snap()
+            Fx.now = System.nanoTime()
+        }
         var frame = 0
         while (true) {
             val t = withFrameNanos { it }
@@ -201,8 +212,8 @@ fun FrameDriver(resumed: Boolean) {
 // #7 Mod konteks: Kerja / Rumah / Tidur
 // =====================================================================
 
-enum class Mood(val label: String, val icon: String) {
-    WORK("Kerja", "💼"), HOME("Rumah", "🏠"), SLEEP("Tidur", "🌙")
+enum class Mood(val label: String) {
+    WORK("Kerja"), HOME("Rumah"), SLEEP("Tidur")
 }
 
 fun currentMood(): Mood {

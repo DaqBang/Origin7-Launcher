@@ -1,5 +1,15 @@
 package com.ketick.origin
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -101,6 +111,11 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
             val gp = (Store.moodPage[Ui.mood] ?: 0).coerceIn(0, Store.pages - 1)
             pager.animateScrollToPage(off + gp)
         }
+    }
+
+    // Alternatif bukan-leret ke skrin -1 (dari menu home).
+    LaunchedEffect(Ui.dashTick) {
+        if (Ui.dashTick > 0 && off == 1) pager.animateScrollToPage(0)
     }
 
     // Butang Home semasa di home: balik ke halaman pertama.
@@ -294,26 +309,27 @@ private fun EditBar(ctx: Context, page: Int) {
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
         GlassBox(corner = 28.dp, tint = Color.Black.copy(alpha = 0.5f)) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                EditBtn("🧩", "Widget") {
+                EditBtn(Icons.Rounded.Widgets, "Widget") {
                     Ui.sheet = Sheet("Widget", WidgetType.entries.map { t -> SheetAction(t.label) { Layout.addWidget(t, page.coerceAtLeast(0)) } })
                 }
-                EditBtn("🖼", "Wallpaper") { wallpaperSheet() }
-                EditBtn("➕", "Halaman") { Store.edit { pages += 1 } }
-                EditBtn("⚙", "Tetapan") {
+                EditBtn(Icons.Rounded.Wallpaper, "Wallpaper") { wallpaperSheet() }
+                EditBtn(Icons.Rounded.Add, "Halaman") { Store.edit { pages += 1 } }
+                EditBtn(Icons.Rounded.Settings, "Tetapan") {
                     Ui.edit = false
                     Ui.screen = Screen.SETTINGS
                 }
-                EditBtn("✓", "Siap") { Ui.edit = false }
+                EditBtn(Icons.Rounded.Check, "Siap") { Ui.edit = false }
             }
         }
     }
 }
 
 @Composable
-private fun EditBtn(icon: String, label: String, onClick: () -> Unit) {
-    Column(Modifier.elastic(onClick).padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(icon, style = txt(20.sp, color = Color.White))
-        Text(label, style = txt(10.sp, color = Color.White))
+private fun EditBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(Modifier.elastic(onClick, label = label).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Glyph(icon, null, 22.dp, Color.White)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = txt(12.sp, color = Color.White))
     }
 }
 
@@ -325,7 +341,7 @@ private fun GraphicsLayerScope.pageFx(raw: Float) {
     if (abs(raw) >= 0.999f) return
     val o = raw.coerceIn(-1f, 1f)
     val a = abs(o)
-    when (Store.pageFx) {
+    when (Look.pageFx) {
         PageFx.NONE -> Unit
         PageFx.DEPTH -> if (o > 0f) {
             // Halaman keluar tenggelam ke belakang.
@@ -421,7 +437,7 @@ private fun CellBox(c: Cell, cw: Float, ch: Float, content: @Composable () -> Un
                 scaleY = enter.value
                 alpha = pulse
                 // #3 Lapisan bergerak ikut kecondongan (lebih dekat = lebih jauh bergerak).
-                if (Store.depth3d) {
+                if (Look.depth3d) {
                     val t = Tilt.offset
                     translationX = -t.x * depthPx
                     translationY = -t.y * depthPx
@@ -519,7 +535,7 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
             .height(icon + 30.dp)
             .onSizeChanged { widthPx = it.width.toFloat() }
             .graphicsLayer {
-                if (Store.depth3d) {
+                if (Look.depth3d) {
                     translationX = -Tilt.offset.x * 3.dp.toPx()
                     translationY = -Tilt.offset.y * 3.dp.toPx()
                 }
@@ -529,7 +545,7 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val t0 = down.uptimeMillis
                     val x0 = down.position.x
-                    if (Store.dockMagnify) fingerX = x0
+                    if (Look.dockMagnify) fingerX = x0
                     var owned = false
                     var last = down.position
                     var lastT = t0
@@ -538,7 +554,7 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         last = ch.position
                         lastT = ch.uptimeMillis
-                        if (Store.dockMagnify) fingerX = last.x
+                        if (Look.dockMagnify) fingerX = last.x
                         if (!owned && abs(last.x - x0) > viewConfiguration.touchSlop) owned = true
                         if (owned) ch.consume()
                         if (!ch.pressed) break
@@ -549,7 +565,7 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
                     val list = appsU
                     if (dx < -flingPx && lastT - t0 < 450) {
                         Vault.open(ctx)
-                    } else if (Store.dockMagnify && list.isNotEmpty()) {
+                    } else if (Look.dockMagnify && list.isNotEmpty()) {
                         val i = list.indices.minByOrNull { abs(center(it, list.size) - last.x) } ?: return@awaitEachGesture
                         if (abs(center(i, list.size) - last.x) < slotPx * 0.7f) {
                             Ui.launchFrom = null
@@ -625,7 +641,7 @@ private fun MagazineHeader() {
             .fillMaxWidth()
             .fillMaxHeight(0.36f)
             .graphicsLayer {
-                if (Store.depth3d) {
+                if (Look.depth3d) {
                     translationX = -Tilt.offset.x * 16.dp.toPx()
                     translationY = -Tilt.offset.y * 16.dp.toPx()
                 }
@@ -646,14 +662,12 @@ private fun MagazineHeader() {
             style = txt(20.sp, FontWeight.Light),
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            listOfNotNull(
-                wx?.let { "${wxIcon(it.code)} ${it.temp}° ${wxLabel(it.code)}" },
-                "🔋 ${Power.pct}%",
-                if (Store.contexts) "${Ui.mood.icon} ${Ui.mood.label}" else null,
-            ).joinToString("   "),
-            style = txt(13.sp, FontWeight.Medium),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val st = txt(13.sp, FontWeight.Medium)
+            wx?.let { IconText(wxVector(it.code), "${it.temp}° ${wxLabel(it.code)}", st) }
+            IconText(Icons.Rounded.BatteryFull, "${Power.pct}%", st)
+            if (Store.contexts) IconText(Ui.mood.vector(), Ui.mood.label, st)
+        }
     }
 }
 
@@ -675,11 +689,16 @@ fun AppIconCell(
                 onClick()
             },
             onLong,
+            label = app.label,
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) { AppIcon(app, size) }
+        Box(
+            Modifier
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .then(if (label) Modifier else Modifier.semantics { contentDescription = app.label }),
+        ) { AppIcon(app, size) }
         if (label) {
             Spacer(Modifier.height(5.dp))
             Text(
@@ -703,7 +722,7 @@ private fun FolderCell(c: Cell, byKey: Map<String, AppEntry>) {
     val open = { Ui.openFolder = c.id }
     if (c.w == 1) {
         Column(
-            Modifier.fillMaxSize().elastic(open) { folderSheet(ctx, c) },
+            Modifier.fillMaxSize().elastic(open, onLongClick = { folderSheet(ctx, c) }),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -720,7 +739,7 @@ private fun FolderCell(c: Cell, byKey: Map<String, AppEntry>) {
     // Folder besar 2x2 / 4x2: app boleh dibuka terus.
     val cols = if (c.w >= 4) 4 else 2
     val slots = cols * 2
-    GlassBox(Modifier.fillMaxSize().elastic(open) { folderSheet(ctx, c) }, corner = 26.dp, tint = folderTint(c)) {
+    GlassBox(Modifier.fillMaxSize().elastic(open, onLongClick = { folderSheet(ctx, c) }), corner = 26.dp, tint = folderTint(c)) {
         Column(Modifier.fillMaxSize().padding(10.dp)) {
             Text(c.name, style = txt(12.sp, FontWeight.SemiBold), maxLines = 1, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
             val shown = if (apps.size > slots) apps.take(slots - 1) else apps
@@ -870,7 +889,12 @@ fun homeSheet(ctx: Context, page: Int) {
             SheetAction("Tambah halaman") { Store.edit { pages += 1 } },
             SheetAction("Wallpaper…") { wallpaperSheet() },
             SheetAction("Mod edit") { Ui.edit = true },
+            SheetAction("Semua app & carian") { Ui.screen = Screen.DRAWER },
             SheetAction("Panel kawalan") { Ui.control = true },
+            SheetAction("Vault") { Vault.open(ctx) },
+            SheetAction(if (Store.minusOne) "Papan pemuka (skrin -1)" else "Hidupkan papan pemuka (skrin -1)") {
+                if (!Store.minusOne) Store.edit { minusOne = true } else Ui.dashTick++
+            },
             SheetAction("Tetapan Origin7") { Ui.screen = Screen.SETTINGS },
         ),
     )

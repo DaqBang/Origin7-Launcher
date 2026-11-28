@@ -1,5 +1,23 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -138,19 +156,15 @@ private fun PanelBody(ctx: Context) {
                 style = txt(14.sp, color = Color.White),
                 modifier = Modifier.padding(bottom = 8.dp).weight(1f),
             )
-            Text(
-                "⚙",
-                style = txt(22.sp, color = Color.White),
-                modifier = Modifier.elastic({ Sys.open(ctx, Intent(Settings.ACTION_SETTINGS)) }).padding(6.dp),
-            )
+            IconTap(Icons.Rounded.Settings, "Tetapan sistem", 22.dp, Color.White) { Sys.open(ctx, Intent(Settings.ACTION_SETTINGS)) }
         }
         Spacer(Modifier.height(12.dp))
 
         val tiles = listOf(
-            Tile("📶", "Internet", false) { Sys.open(ctx, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
-            Tile("🔵", "Bluetooth", false) { Sys.open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-            Tile("🔦", "Lampu", Torch.on) { Torch.toggle(ctx) },
-            Tile("🌙", "Jangan Ganggu", dnd) {
+            Tile(Icons.Rounded.Wifi, "Internet", false) { Sys.open(ctx, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
+            Tile(Icons.Rounded.Bluetooth, "Bluetooth", false) { Sys.open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+            Tile(Icons.Rounded.FlashlightOn, "Lampu", Torch.on) { Torch.toggle(ctx) },
+            Tile(Icons.Rounded.DoNotDisturbOn, "Jangan Ganggu", dnd) {
                 if (!Sys.dndAccess(ctx)) {
                     Sys.askDnd(ctx)
                 } else {
@@ -162,9 +176,9 @@ private fun PanelBody(ctx: Context) {
             },
             Tile(
                 when (ringer) {
-                    AudioManager.RINGER_MODE_NORMAL -> "🔔"
-                    AudioManager.RINGER_MODE_VIBRATE -> "📳"
-                    else -> "🔕"
+                    AudioManager.RINGER_MODE_NORMAL -> Icons.Rounded.Notifications
+                    AudioManager.RINGER_MODE_VIBRATE -> Icons.Rounded.Vibration
+                    else -> Icons.Rounded.NotificationsOff
                 },
                 when (ringer) {
                     AudioManager.RINGER_MODE_NORMAL -> "Bunyi"
@@ -185,7 +199,7 @@ private fun PanelBody(ctx: Context) {
                 }
                 tick++
             },
-            Tile("🔄", "Putaran auto", rotate) {
+            Tile(Icons.Rounded.ScreenRotation, "Putaran auto", rotate) {
                 if (!Sys.canWrite(ctx)) {
                     Sys.askWrite(ctx)
                 } else {
@@ -193,11 +207,11 @@ private fun PanelBody(ctx: Context) {
                     tick++
                 }
             },
-            Tile("📷", "Kamera", false) {
+            Tile(Icons.Rounded.PhotoCamera, "Kamera", false) {
                 Ui.control = false
                 Sys.open(ctx, Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
             },
-            Tile("🔒", "Kunci", false) {
+            Tile(Icons.Rounded.Lock, "Kunci", false) {
                 Ui.control = false
                 LockService.lock(ctx)
             },
@@ -212,30 +226,30 @@ private fun PanelBody(ctx: Context) {
 
         // Kecerahan
         if (Sys.canWrite(ctx)) {
-            SliderRow("☀", bright, 0.01f..1f) { v ->
+            SliderRow(Icons.Rounded.LightMode, "Kecerahan", bright, 0.01f..1f) { v ->
                 bright = v
                 Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
                 Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (v * bmax).toInt().coerceIn(1, bmax))
             }
         } else {
             Text(
-                "☀  Benarkan kawalan kecerahan & putaran",
+                "Benarkan kawalan kecerahan & putaran",
                 style = txt(13.sp, FontWeight.Medium, accent()),
                 modifier = Modifier.elastic({ Sys.askWrite(ctx) }).padding(vertical = 8.dp),
             )
         }
-        SliderRow("🎵", media, 0f..mMax.toFloat()) { v ->
+        SliderRow(Icons.Rounded.MusicNote, "Kelantangan media", media, 0f..mMax.toFloat()) { v ->
             media = v
             am.setStreamVolume(AudioManager.STREAM_MUSIC, v.toInt(), 0)
         }
-        SliderRow("🔔", ring, 0f..rMax.toFloat()) { v ->
+        SliderRow(Icons.Rounded.Notifications, "Kelantangan dering", ring, 0f..rMax.toFloat()) { v ->
             ring = v
             runCatching { am.setStreamVolume(AudioManager.STREAM_RING, v.toInt(), 0) }
         }
     }
 }
 
-private data class Tile(val icon: String, val label: String, val on: Boolean, val onClick: () -> Unit)
+private data class Tile(val icon: ImageVector, val label: String, val on: Boolean, val onClick: () -> Unit)
 
 @Composable
 private fun TileView(t: Tile, modifier: Modifier) {
@@ -246,25 +260,26 @@ private fun TileView(t: Tile, modifier: Modifier) {
                 .aspectRatio(1.25f)
                 .background(
                     if (t.on) accent() else Color.White.copy(alpha = 0.14f),
-                    androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    androidx.compose.foundation.shape.RoundedCornerShape(if (Look.minimal) 16.dp else 20.dp),
                 )
-                .elastic(t.onClick),
+                .elastic(t.onClick, label = t.label)
+                .semantics { stateDescription = if (t.on) "Hidup" else "Mati" },
             contentAlignment = Alignment.Center,
-        ) { Text(t.icon, style = txt(22.sp)) }
-        Spacer(Modifier.height(4.dp))
-        Text(t.label, style = txt(10.sp, color = Color.White), maxLines = 1, textAlign = TextAlign.Center)
+        ) { Glyph(t.icon, t.label, 24.dp, Color.White) }
+        Spacer(Modifier.height(6.dp))
+        Text(t.label, style = txt(12.sp, color = Color.White), maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun SliderRow(icon: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+private fun SliderRow(icon: ImageVector, label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, style = txt(18.sp), modifier = Modifier.width(30.dp))
+        Box(Modifier.width(30.dp)) { Glyph(icon, null, 20.dp, Color.White) }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             valueRange = range,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = accent(),

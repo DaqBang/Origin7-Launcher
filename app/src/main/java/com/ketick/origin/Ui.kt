@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.semantics.Role
 import android.view.View
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.geometry.Rect
@@ -84,6 +85,9 @@ object Ui {
 
     /** Naik bila butang Home ditekan semasa di home: balik ke halaman 1. */
     var homeTick by mutableIntStateOf(0)
+
+    /** Naik bila "Papan pemuka" dipilih dari menu home (alternatif leret kanan). */
+    var dashTick by mutableIntStateOf(0)
 
     var pickWallpaper: () -> Unit = {}
     var pickMode by mutableStateOf(PickMode.VAULT)
@@ -125,28 +129,52 @@ fun accent(): Color {
     val art = Island.artColors
     if (Store.musicColor && art != null && Island.media?.playing == true) return art[0]
     if (Store.accent != 0) return Color(Store.accent)
+    // Minimal: monokrom + satu aksen biru, kontras >= 4.5:1 pada latar.
+    if (Store.minimal && Store.wallSource != WallSource.CUSTOM) {
+        return if (Backdrop.light) Tok.minAccentLight else Tok.minAccentDark
+    }
     return if (Store.wallSource == WallSource.LIVE) Aurora.accent() else Backdrop.accentAuto
 }
 
-/** Gaya teks: putih dapat bayang lembut supaya jelas atas wallpaper. */
-fun txt(size: TextUnit, weight: FontWeight = FontWeight.Normal, color: Color = Backdrop.on): TextStyle =
-    TextStyle(
+/** Saiz teks minimum (UI/UX: tiada teks < 12sp). */
+private val MIN_TEXT = 12.sp
+
+/**
+ * Gaya teks. Teks cerah dapat bayang yang cukup pekat supaya kontras kekal
+ * atas wallpaper terang/hidup; teks gelap atas latar cerah dapat halo putih nipis.
+ */
+fun txt(size: TextUnit, weight: FontWeight = FontWeight.Normal, color: Color = Backdrop.on): TextStyle {
+    val s = if (size.isSp && size.value < MIN_TEXT.value) MIN_TEXT else size
+    val busyWall = Store.wallSource == WallSource.CUSTOM || Store.wallSource == WallSource.LIVE
+    val shadow = when {
+        color.luminance() > 0.5f -> Shadow(Color.Black.copy(alpha = if (busyWall) 0.6f else 0.35f), Offset(0f, 1f), if (busyWall) 10f else 6f)
+        busyWall -> Shadow(Color.White.copy(alpha = 0.45f), Offset(0f, 0f), 8f)
+        else -> null
+    }
+    return TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = size,
+        fontSize = s,
         fontWeight = weight,
         color = color,
-        shadow = if (color.luminance() > 0.5f) Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 1f), 6f) else null,
+        shadow = shadow,
     )
+}
 
 /** #10 Fizik spring: tekan = mengecil kenyal, lepas = melantun. */
 @OptIn(ExperimentalFoundationApi::class)
-fun Modifier.elastic(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier = composed {
+fun Modifier.elastic(onClick: () -> Unit, onLongClick: (() -> Unit)? = null, label: String? = null): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
+    // Minimal: tekan lebih halus; gerakan dikurangkan: tiada skala.
+    val target = when {
+        !pressed || Look.reduced -> 1f
+        Look.minimal -> 0.96f
+        else -> 0.9f
+    }
     val s by animateFloatAsState(
-        if (pressed) 0.9f else 1f,
-        spring(dampingRatio = 0.42f, stiffness = 420f),
+        target,
+        if (Look.minimal) spring(dampingRatio = 0.9f, stiffness = 600f) else spring(dampingRatio = 0.42f, stiffness = 420f),
         label = "press",
     )
     this
@@ -157,6 +185,8 @@ fun Modifier.elastic(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Mo
         .combinedClickable(
             interactionSource = src,
             indication = null,
+            role = Role.Button,
+            onClickLabel = label,
             onClick = onClick,
             onLongClick = onLongClick?.let { lc ->
                 {
@@ -183,7 +213,7 @@ fun SheetHost() {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.35f))
+                    .background(Tok.scrim.copy(alpha = 0.45f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         Ui.sheet = null
                     },
@@ -214,7 +244,7 @@ fun SheetHost() {
                     sh.actions.forEach { a ->
                         Text(
                             a.label,
-                            style = txt(17.sp, color = if (a.danger) Color(0xFFFF6B6B) else Color.White),
+                            style = txt(17.sp, color = if (a.danger) Tok.danger else Color.White),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -242,7 +272,7 @@ fun PromptHost() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f))
+            .background(Tok.scrim.copy(alpha = 0.5f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Ui.prompt = null }
             .imePadding(),
         contentAlignment = Alignment.Center,

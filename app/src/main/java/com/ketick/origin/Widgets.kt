@@ -1,5 +1,12 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Bolt
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -155,7 +162,7 @@ private fun autoPage(): Int = when (LocalTime.now().hour) {
 @Composable
 fun SmartStack(wide: Boolean, onLong: () -> Unit) {
     // #8 Bila muzik/pemasa aktif, muncul halaman "Langsung" dan stack berubah bentuk.
-    val live = Store.morph && (Island.media?.playing == true || Island.timer != null)
+    val live = Look.morph && (Island.media?.playing == true || Island.timer != null)
     val count = if (live) 5 else 4
     val state = rememberPagerState(initialPage = autoPage()) { count }
     LaunchedEffect(live) {
@@ -173,7 +180,9 @@ fun SmartStack(wide: Boolean, onLong: () -> Unit) {
             delay(60_000)
             if (System.currentTimeMillis() - lastTouch > 5 * 60_000) {
                 val t = autoPage()
-                if (t != state.currentPage) state.animateScrollToPage(t)
+                if (t != state.currentPage) {
+                    if (Look.reduced) state.scrollToPage(t) else state.animateScrollToPage(t)
+                }
             }
         }
     }
@@ -238,14 +247,14 @@ fun LiveFace(wide: Boolean) {
             Text(m.title, style = txt(if (wide) 20.sp else 15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (m.artist.isNotBlank()) Text(m.artist, style = txt(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("⏮", style = txt(22.sp), modifier = Modifier.elastic({ Island.prev() }))
-                Text(if (m.playing) "⏸" else "▶", style = txt(22.sp), modifier = Modifier.elastic({ Island.toggle() }))
-                Text("⏭", style = txt(22.sp), modifier = Modifier.elastic({ Island.next() }))
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconTap(Icons.Rounded.SkipPrevious, "Lagu sebelum", 24.dp) { Island.prev() }
+                IconTap(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Jeda" else "Main", 26.dp) { Island.toggle() }
+                IconTap(Icons.Rounded.SkipNext, "Lagu seterusnya", 24.dp) { Island.next() }
             }
         } else if (t != null) {
             val ms = (if (t.countDown) t.base - now else now - t.base).coerceAtLeast(0) / 1000
-            Text("⏱ ${t.app.uppercase()}", style = txt(10.sp, FontWeight.Bold, accent()))
+            IconText(Icons.Rounded.Timer, t.app.uppercase(), txt(12.sp, FontWeight.Bold, accent()), 14.dp)
             Text("%02d:%02d".format(ms / 60, ms % 60), style = txt(if (wide) 48.sp else 36.sp, FontWeight.Light))
             if (t.title.isNotBlank()) Text(t.title, style = txt(12.sp), maxLines = 1)
         }
@@ -276,11 +285,7 @@ fun WeatherFace(wide: Boolean) {
             Text(Store.place, style = txt(13.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(d?.let { "${it.temp}°" } ?: "--°", style = txt(42.sp, FontWeight.Light))
             Spacer(Modifier.weight(1f))
-            Text(
-                d?.let { "${wxIcon(it.code)} ${wxLabel(it.code)}" } ?: "Memuat…",
-                style = txt(12.sp, FontWeight.Medium),
-                maxLines = 1,
-            )
+            IconText(d?.let { wxVector(it.code) }, d?.let { wxLabel(it.code) } ?: "Memuat…", txt(12.sp, FontWeight.Medium))
             if (d != null) Text("T:${d.max}°  R:${d.min}°", style = txt(11.sp))
         }
         if (wide && d != null) {
@@ -289,7 +294,7 @@ fun WeatherFace(wide: Boolean) {
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(h.time, style = txt(10.sp))
                         Spacer(Modifier.height(4.dp))
-                        Text(wxIcon(h.code), style = txt(16.sp))
+                        Glyph(wxVector(h.code), null, 18.dp)
                         Spacer(Modifier.height(4.dp))
                         Text("${h.temp}°", style = txt(12.sp, FontWeight.Medium))
                     }
@@ -315,8 +320,8 @@ fun BatteryFace(wide: Boolean) {
     val ctx = LocalContext.current
     val pct = Power.pct
     val col = when {
-        Power.charging -> Color(0xFF30D158)
-        pct <= 20 -> Color(0xFFFF453A)
+        Power.charging -> Tok.success
+        pct <= 20 -> Tok.warning
         else -> accent()
     }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -324,7 +329,11 @@ fun BatteryFace(wide: Boolean) {
             Ring(pct, col, Modifier.fillMaxSize())
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("$pct%", style = txt(20.sp, FontWeight.SemiBold))
-                Text(if (Power.charging) "⚡ Cas" else "Bateri", style = txt(10.sp))
+                if (Power.charging) {
+                    IconText(Icons.Rounded.Bolt, "Cas", txt(12.sp), 14.dp)
+                } else {
+                    Text("Bateri", style = txt(12.sp))
+                }
             }
         }
         if (wide) {
@@ -367,40 +376,38 @@ fun StorageFace() {
 @Composable
 fun CalendarFace() {
     val today = LocalDate.now()
-    val ym = YearMonth.from(today)
-    val first = ym.atDay(1).dayOfWeek.value // 1 = Isnin
-    val days = ym.lengthOfMonth()
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            today.format(DateTimeFormatter.ofPattern("MMMM yyyy", MS)),
-            style = txt(12.sp, FontWeight.SemiBold, accent()),
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth()) {
-            listOf("I", "S", "R", "K", "J", "S", "A").forEach {
-                Text(it, style = txt(9.sp, FontWeight.Medium), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-            }
+    // Minggu bermula Isnin.
+    val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+    val names = listOf("I", "S", "R", "K", "J", "S", "A")
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column {
+            Text(
+                today.format(DateTimeFormatter.ofPattern("EEEE", MS)).uppercase(),
+                style = txt(12.sp, FontWeight.SemiBold, accent()).copy(letterSpacing = 1.5.sp),
+                maxLines = 1,
+            )
+            Text("${today.dayOfMonth}", style = txt(40.sp, FontWeight.Light).copy(lineHeight = 42.sp))
+            Text(today.format(DateTimeFormatter.ofPattern("MMMM yyyy", MS)), style = txt(12.sp), maxLines = 1)
         }
-        val cells = (1 until first).map { 0 } + (1..days).toList()
-        cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                week.forEach { d ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (d > 0) {
-                            val isToday = d == today.dayOfMonth
-                            Box(
-                                Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isToday) accent() else Color.Transparent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("$d", style = txt(9.sp, if (isToday) FontWeight.Bold else FontWeight.Normal, if (isToday) Color.White else Backdrop.on))
-                            }
-                        }
+        Row(Modifier.fillMaxWidth()) {
+            (0 until 7).forEach { i ->
+                val d = monday.plusDays(i.toLong())
+                val isToday = d == today
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(names[i], style = txt(12.sp, FontWeight.Medium, Backdrop.on.copy(alpha = 0.6f)))
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (isToday) accent() else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${d.dayOfMonth}",
+                            style = txt(12.sp, if (isToday) FontWeight.Bold else FontWeight.Normal, if (isToday) Color.White else Backdrop.on),
+                        )
                     }
                 }
-                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

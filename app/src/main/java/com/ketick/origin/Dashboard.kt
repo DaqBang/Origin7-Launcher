@@ -1,5 +1,17 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.sizeIn
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -156,11 +168,11 @@ fun Dashboard() {
         // Panel pantas
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Quick("📶", "Internet") { open(ctx, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }
-                Quick("🔊", "Bunyi") { open(ctx, Intent(Settings.Panel.ACTION_VOLUME)) }
-                Quick("🔵", "Bluetooth") { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                Quick(if (Torch.on) "🔦" else "🔦", if (Torch.on) "Lampu: ON" else "Lampu") { Torch.toggle(ctx) }
-                Quick("🎛", "Panel") { Ui.control = true }
+                Quick(Icons.Rounded.Wifi, "Internet") { open(ctx, Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }
+                Quick(IcoVolume, "Bunyi") { open(ctx, Intent(Settings.Panel.ACTION_VOLUME)) }
+                Quick(Icons.Rounded.Bluetooth, "Bluetooth") { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                Quick(if (Torch.on) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff, if (Torch.on) "Lampu: ON" else "Lampu") { Torch.toggle(ctx) }
+                Quick(Icons.Rounded.Tune, "Panel") { Ui.control = true }
             }
         }
 
@@ -169,7 +181,9 @@ fun Dashboard() {
             Card {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${wxIcon(d.code)}  ${d.temp}°", style = txt(30.sp, FontWeight.Light))
+                        Glyph(wxVector(d.code), wxLabel(d.code), 30.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("${d.temp}°", style = txt(30.sp, FontWeight.Light))
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text("${Store.place} · ${wxLabel(d.code)}", style = txt(13.sp, FontWeight.Medium))
@@ -181,7 +195,7 @@ fun Dashboard() {
                         d.hourly.forEach { h ->
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(h.time, style = txt(10.sp))
-                                Text(wxIcon(h.code), style = txt(16.sp))
+                                Glyph(wxVector(h.code), null, 18.dp, modifier = Modifier.padding(vertical = 2.dp))
                                 Text("${h.temp}°", style = txt(12.sp, FontWeight.Medium))
                             }
                         }
@@ -198,9 +212,9 @@ fun Dashboard() {
                         Text(m.title, style = txt(15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (m.artist.isNotBlank()) Text(m.artist, style = txt(12.sp), maxLines = 1)
                     }
-                    Text("⏮", style = txt(22.sp), modifier = Modifier.elastic({ Island.prev() }).padding(6.dp))
-                    Text(if (m.playing) "⏸" else "▶", style = txt(22.sp), modifier = Modifier.elastic({ Island.toggle() }).padding(6.dp))
-                    Text("⏭", style = txt(22.sp), modifier = Modifier.elastic({ Island.next() }).padding(6.dp))
+                    IconTap(Icons.Rounded.SkipPrevious, "Lagu sebelum", 24.dp) { Island.prev() }
+                    IconTap(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Jeda" else "Main", 26.dp) { Island.toggle() }
+                    IconTap(Icons.Rounded.SkipNext, "Lagu seterusnya", 24.dp) { Island.next() }
                 }
             }
         }
@@ -208,7 +222,7 @@ fun Dashboard() {
         // Langkah
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("👟", style = txt(26.sp))
+                Glyph(IcoWalk, null, 26.dp)
                 Spacer(Modifier.width(12.dp))
                 if (stepOk) {
                     Column {
@@ -290,11 +304,14 @@ private fun Card(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Quick(icon: String, label: String, onClick: () -> Unit) {
-    Column(Modifier.elastic(onClick).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(icon, style = txt(22.sp))
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = txt(10.sp), maxLines = 1)
+private fun Quick(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.sizeIn(minWidth = 56.dp, minHeight = 56.dp).elastic(onClick, label = label).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Glyph(icon, null, 22.dp)
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = txt(12.sp), maxLines = 1)
     }
 }
 

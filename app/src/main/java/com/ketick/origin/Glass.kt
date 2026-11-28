@@ -95,7 +95,7 @@ object Backdrop {
 
     /** Wallpaper cerah dalam mod gelap: perlu dimalapkan. */
     val dimForDark: Boolean get() = Ui.dark && lightWall
-    var accentAuto by mutableStateOf(Color(0xFF4F8BFF))
+    var accentAuto by mutableStateOf(Tok.accentDefault)
         private set
 
     fun isNight(): Boolean {
@@ -111,7 +111,14 @@ object Backdrop {
             val m = w * 0.05f
             val bw = (w + 2 * m).toInt()
             val bh = (h + 2 * m).toInt()
-            val bmp = when (Store.wallSource) {
+            val bmp = if (Store.minimal && Store.wallSource != WallSource.CUSTOM && Store.wallSource != WallSource.LIVE) {
+                val night = when (Store.wallSource) {
+                    WallSource.DAY -> false
+                    WallSource.NIGHT -> true
+                    else -> isNight() || Ui.dark
+                }
+                generateFlat(bw, bh, night)
+            } else when (Store.wallSource) {
                 WallSource.LIVE -> generate(bw / 8, bh / 8, isNight() || Ui.dark)
                 WallSource.CUSTOM -> Wall.loadCropped(ctx, bw, bh) ?: generate(bw, bh, isNight())
                 WallSource.DAY -> generate(bw, bh, false)
@@ -130,7 +137,22 @@ object Backdrop {
         margin = result.margin
         accentAuto = result.accent
         lightWall = result.lum > 0.6f && Store.wallSource != WallSource.LIVE
-        onWall = if (lightWall) Color(0xFF15161A) else Color.White
+        onWall = if (lightWall) Tok.inkDark else Color.White
+    }
+
+    /** Minimal: latar zinc rata, gradien menegak yang hampir tak kelihatan. */
+    private fun generateFlat(w: Int, h: Int, night: Boolean): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cols = if (night) {
+            intArrayOf(Tok.minDarkBg2.toArgb(), Tok.minDarkBg.toArgb())
+        } else {
+            intArrayOf(Tok.minLightBg.toArgb(), Tok.minLightBg2.toArgb())
+        }
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), cols, null, Shader.TileMode.CLAMP)
+        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        return bmp
     }
 
     private data class Quad(val img: ImageBitmap, val margin: Float, val accent: Color, val lum: Float, val w: Float, val h: Float)
@@ -224,7 +246,7 @@ object Tilt : SensorEventListener {
     private var running = false
 
     fun start(ctx: Context) {
-        if (running || (!Store.parallax && !Store.dynLight && !Store.depth3d)) return
+        if (running || (!Look.parallax && !Look.dynLight && !Look.depth3d)) return
         val sm = ctx.getSystemService(SensorManager::class.java) ?: return
         val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)
@@ -268,7 +290,7 @@ fun DrawScope.drawBackdrop(origin: Offset, live: RuntimeShader? = null) {
         return
     }
     val img = Backdrop.image ?: return
-    val t = if (Store.parallax) Tilt.offset else Offset.Zero
+    val t = if (Look.parallax) Tilt.offset else Offset.Zero
     val m = Backdrop.margin
     drawImage(img, topLeft = Offset(-m + t.x * m * 0.9f - origin.x, -m + t.y * m * 0.9f - origin.y))
     if (Backdrop.dimForDark) drawRect(Color.Black.copy(alpha = 0.42f))
@@ -286,7 +308,7 @@ fun BackdropLayer() {
             },
     ) {
         Fx.now // baca supaya dilukis semula setiap bingkai bila hidup
-        if (Backdrop.image == null && Store.wallSource != WallSource.LIVE) drawRect(Color(0xFF0B1026)) else drawBackdrop(Offset.Zero, live)
+        if (Backdrop.image == null && Store.wallSource != WallSource.LIVE) drawRect(Tok.fallbackBg) else drawBackdrop(Offset.Zero, live)
     }
 }
 
@@ -304,6 +326,8 @@ uniform float2 origin;
 uniform float4 r0;
 uniform float4 r1;
 uniform float4 r2;
+uniform float chroma;
+uniform float shine;
 $RIPPLE_FN
 
 float sdRound(float2 p, float2 b, float r) {
@@ -328,10 +352,10 @@ half4 main(float2 fc) {
     float2 dsp = rip(q, r0) + rip(q, r1) + rip(q, r2);
     float2 s = clamp(fc - n * e * strength + dsp, float2(1.0), size - 1.0);
     half4 col = content.eval(s);
-    float2 sr = clamp(s - n * e * 3.0, float2(1.0), size - 1.0);
+    float2 sr = clamp(s - n * e * chroma, float2(1.0), size - 1.0);
     col.r = content.eval(sr).r;
     float2 L = normalize(light + float2(0.0001, 0.0));
-    half spec = half(pow(clamp(dot(n, L), 0.0, 1.0), 3.0) * e * 0.5 + length(dsp) * 0.012);
+    half spec = half((pow(clamp(dot(n, L), 0.0, 1.0), 3.0) * e * 0.5 + length(dsp) * 0.012) * shine);
     col.rgb = col.rgb + half3(spec, spec, spec);
     return col;
 }
@@ -359,13 +383,20 @@ fun GlassBox(
     val blurPx = with(density) { Store.glassBlur.dp.toPx() }
     val refrPx = with(density) { Store.refraction.dp.toPx() } * 0.5f
     val art = if (Store.musicColor && Island.media?.playing == true) Island.artColors else null
-    val fill = tint ?: when {
+    val minimal = Look.minimal
+    val fill = when {
+        // Minimal: permukaan hampir legap, tanpa warna muzik.
+        minimal && tint != null -> tint.copy(alpha = (tint.alpha + 0.25f).coerceAtMost(0.85f))
+        minimal && (Ui.dark || !Backdrop.light) -> Tok.minSurfaceDark.copy(alpha = 0.72f)
+        minimal -> Tok.minSurfaceLight.copy(alpha = 0.72f)
+        tint != null -> tint
         art != null -> art[1].copy(alpha = if (Ui.dark) 0.42f else 0.22f)
-        Ui.dark -> Color(0xFF0E1016).copy(alpha = 0.38f)
+        Ui.dark -> Tok.surfaceDark.copy(alpha = 0.38f)
         Backdrop.light -> Color.White.copy(alpha = 0.22f)
         else -> Color.White.copy(alpha = 0.10f)
     }
     val rim = if (Ui.dark) 0.28f else 0.55f
+    val hairline = if (Backdrop.light && !Ui.dark) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f)
 
     Box(
         modifier
@@ -374,7 +405,7 @@ fun GlassBox(
                 size = it.size
             }
             .then(
-                if (elevation > 0.dp && Store.depth3d) {
+                if (elevation > 0.dp && Look.depth3d) {
                     Modifier.shadow(elevation, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.45f))
                 } else {
                     Modifier
@@ -387,12 +418,14 @@ fun GlassBox(
                 .matchParentSize()
                 .graphicsLayer {
                     if (size.width > 0 && size.height > 0) {
-                        val t = if (Store.dynLight) Tilt.offset else Offset.Zero
+                        val t = if (Look.dynLight) Tilt.offset else Offset.Zero
                         shader.setFloatUniform("size", size.width.toFloat(), size.height.toFloat())
                         shader.setFloatUniform("radius", cornerPx.coerceAtMost(size.minDimension / 2f))
                         shader.setFloatUniform("light", -0.55f + t.x * 0.9f, -0.83f + t.y * 0.9f)
                         shader.setFloatUniform("strength", refrPx)
                         shader.setFloatUniform("origin", pos.x, pos.y)
+                        shader.setFloatUniform("chroma", if (minimal) 0f else 3f)
+                        shader.setFloatUniform("shine", if (minimal) 0f else 1f)
                         Ripples.apply(shader, Fx.now)
                         val refr = RenderEffect.createRuntimeShaderEffect(shader, "content")
                         renderEffect = if (blurPx > 0f) {
@@ -411,10 +444,16 @@ fun GlassBox(
             Modifier
                 .matchParentSize()
                 .background(fill)
-                .border(
-                    1.dp,
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = rim), Color.White.copy(alpha = 0.05f))),
-                    shape,
+                .then(
+                    if (minimal) {
+                        Modifier.border(1.dp, hairline, shape)
+                    } else {
+                        Modifier.border(
+                            1.dp,
+                            Brush.linearGradient(listOf(Color.White.copy(alpha = rim), Color.White.copy(alpha = 0.05f))),
+                            shape,
+                        )
+                    },
                 ),
         )
         content()
@@ -454,7 +493,7 @@ fun AppIcon(app: AppEntry, size: Dp) {
         if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, app, px, sig, acc) }
     }
     val shape = Store.iconShape.shape()
-    val breath = if (Store.breathe) {
+    val breath = if (Look.breathe) {
         val t = rememberInfiniteTransition(label = "breath")
         val dur = 2200 + (app.key.hashCode() and 0x3FF)
         t.animateFloat(1f, 1.045f, infiniteRepeatable(tween(dur, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")

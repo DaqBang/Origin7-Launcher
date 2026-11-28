@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        Look.refresh(this)
         Tilt.start(this)
         Steps.start(this)
         Ui.resumed = true
@@ -182,7 +183,7 @@ private fun Root(apps: List<AppEntry>) {
             if (m != Ui.mood) {
                 Ui.mood = m
                 if (Store.contexts) {
-                    Ui.flash("${m.icon} Mod ${m.label}")
+                    Ui.flash("Mod ${m.label}")
                     Ui.moodTick++
                 }
             }

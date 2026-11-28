@@ -1,5 +1,8 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Check
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
@@ -128,7 +131,7 @@ fun VaultScreen(all: Map<String, AppEntry>) {
     GlassBox(Modifier.fillMaxSize().blockTouches(), corner = 0.dp, tint = Color.Black.copy(alpha = 0.55f)) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("🔒 Vault", style = txt(26.sp, FontWeight.SemiBold, Color.White), modifier = Modifier.weight(1f))
+                IconText(Icons.Rounded.Lock, "Vault", txt(26.sp, FontWeight.SemiBold, Color.White), 24.dp, Modifier.weight(1f))
                 Text(
                     "+ App",
                     style = txt(15.sp, FontWeight.SemiBold, accent()),
@@ -214,7 +217,7 @@ fun PickScreen(apps: List<AppEntry>) {
                         AppIcon(a, 40.dp)
                         Spacer(Modifier.width(14.dp))
                         Text(a.label, style = txt(15.sp, color = Color.White), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (on) "✓" else "", style = txt(18.sp, FontWeight.Bold, accent()))
+                        if (on) Glyph(Icons.Rounded.Check, "Dipilih", 22.dp, accent())
                     }
                 }
             }
@@ -263,7 +266,7 @@ fun GuestHome(all: Map<String, AppEntry>) {
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             GlassBox(Modifier.elastic({ Guest.exit(ctx) }), corner = 22.dp) {
-                Text("🔒 Keluar mod tetamu", style = txt(14.sp, FontWeight.Medium), modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                IconText(Icons.Rounded.Lock, "Keluar mod tetamu", txt(14.sp, FontWeight.Medium), 16.dp, Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
             }
         }
     }

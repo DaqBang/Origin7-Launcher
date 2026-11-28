@@ -1,5 +1,14 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -218,15 +227,15 @@ fun IslandView() {
                 .widthIn(min = 140.dp, max = 330.dp)
                 .elastic(onClick = { expanded = !expanded }),
             corner = 24.dp,
-            tint = (artColors()?.get(1) ?: Color.Black).copy(alpha = 0.6f),
+            tint = (if (Look.minimal) Tok.scrim else artColors()?.get(1) ?: Tok.scrim).copy(alpha = 0.6f),
         ) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 when {
                     showFlash -> Text(Ui.flashText, style = txt(14.sp, FontWeight.Medium, white))
-                    showCharge -> Text("⚡ Mengecas · ${Power.pct}%", style = txt(14.sp, FontWeight.Medium, white))
+                    showCharge -> IconText(Icons.Rounded.Bolt, "Mengecas · ${Power.pct}%", txt(14.sp, FontWeight.Medium, white))
                     m != null -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (m.playing) "♫" else "❚❚", style = txt(14.sp, FontWeight.Bold, accent()))
+                            Glyph(if (m.playing) Icons.Rounded.GraphicEq else Icons.Rounded.Pause, if (m.playing) "Sedang main" else "Dijeda", 16.dp, accent())
                             Spacer(Modifier.width(10.dp))
                             Text(m.title, style = txt(14.sp, FontWeight.Medium, white), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -234,16 +243,16 @@ fun IslandView() {
                             if (m.artist.isNotBlank()) Text(m.artist, style = txt(12.sp, color = white.copy(alpha = 0.7f)), maxLines = 1)
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                CtrlBtn("⏮") { Island.prev() }
-                                CtrlBtn(if (m.playing) "⏸" else "▶") { Island.toggle() }
-                                CtrlBtn("⏭") { Island.next() }
+                                CtrlBtn(Icons.Rounded.SkipPrevious, "Lagu sebelum") { Island.prev() }
+                                CtrlBtn(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Jeda" else "Main") { Island.toggle() }
+                                CtrlBtn(Icons.Rounded.SkipNext, "Lagu seterusnya") { Island.next() }
                             }
                         }
                     }
                     t != null -> {
                         val elapsed = if (t.countDown) t.base - now else now - t.base
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("⏱", style = txt(14.sp, color = accent()))
+                            Glyph(Icons.Rounded.Timer, null, 16.dp, accent())
                             Spacer(Modifier.width(10.dp))
                             Text(fmt(elapsed), style = txt(15.sp, FontWeight.SemiBold, white))
                             Spacer(Modifier.width(10.dp))
@@ -264,6 +273,6 @@ fun IslandView() {
 }
 
 @Composable
-private fun CtrlBtn(label: String, onClick: () -> Unit) {
-    Text(label, style = txt(20.sp, color = Color.White), modifier = Modifier.elastic(onClick).padding(8.dp))
+private fun CtrlBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    IconTap(icon, desc, 22.dp, Color.White, onClick)
 }

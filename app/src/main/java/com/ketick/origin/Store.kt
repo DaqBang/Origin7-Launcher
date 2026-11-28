@@ -146,6 +146,10 @@ object Store {
     val moodPage = mutableStateMapOf<Mood, Int>()
     val moodDock = mutableStateMapOf<Mood, List<String>>()
 
+    // Rupa (audit UI/UX)
+    var minimal by mutableStateOf(true)
+    var reduceMotion by mutableStateOf(false)
+
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         sp = ctx.getSharedPreferences("origin", Context.MODE_PRIVATE)
@@ -200,12 +204,20 @@ object Store {
             moodDock[m] = lines("mood_dock_${m.name}")
         }
         darkMode = sp.getString("darkMode", null)?.let { v -> DarkMode.entries.firstOrNull { it.name == v } } ?: DarkMode.SYSTEM
+        minimal = sp.getBoolean("minimal", true)
+        reduceMotion = sp.getBoolean("reduceMotion", false)
 
         runCatching {
             val arr = JSONArray(sp.getString("cells", "[]"))
             for (i in 0 until arr.length()) cellOf(arr.getJSONObject(i))?.let { cells.add(it) }
         }
         dock.addAll((sp.getString("dock", "") ?: "").split("\n").filter { it.isNotBlank() })
+
+        // Sekali sahaja: tukar ke gaya minimal (v7.2).
+        if (sp.getInt("styleVer", 0) < 2) {
+            sp.edit().putInt("styleVer", 2).apply()
+            Look.applyStyle(true)
+        }
 
         if (firstRun && cells.isEmpty()) {
             cells.add(Cell(newId(), CellType.WIDGET, 0, 0, 0, 4, 2, widget = WidgetType.STACK))
@@ -270,6 +282,8 @@ object Store {
             .putBoolean("morph", morph)
             .putBoolean("contexts", contexts)
             .putBoolean("sleepDark", sleepDark)
+            .putBoolean("minimal", minimal)
+            .putBoolean("reduceMotion", reduceMotion)
             .also { e ->
                 Mood.entries.forEach { m ->
                     e.putInt("mood_page_${m.name}", moodPage[m] ?: 0)

@@ -1,5 +1,14 @@
 package com.ketick.origin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shop
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.Manifest
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
@@ -209,8 +218,8 @@ fun DrawerScreen(apps: List<AppEntry>) {
                         item(span = full) { Header("Semua app") }
                     }
                 } else {
-                    calc?.let { v -> item(span = full) { ResultRow("🧮", "= ${Calc.fmt(v)}", q.trim()) {} } }
-                    unit?.let { u -> item(span = full) { ResultRow("📏", u, "Penukar unit") {} } }
+                    calc?.let { v -> item(span = full) { ResultRow(Icons.Rounded.Calculate, "= ${Calc.fmt(v)}", q.trim()) {} } }
+                    unit?.let { u -> item(span = full) { ResultRow(Icons.Rounded.Straighten, u, "Penukar unit") {} } }
                     if (results.isNotEmpty()) item(span = full) { Header("App") }
                 }
                 items(if (q.isBlank()) results else results.take(8), key = { it.key }) { a ->
@@ -220,13 +229,13 @@ fun DrawerScreen(apps: List<AppEntry>) {
                     if (contacts.isNotEmpty() || !contactsOk) item(span = full) { Header("Kenalan") }
                     if (!contactsOk) {
                         item(span = full) {
-                            ResultRow("👤", "Benarkan carian kenalan", "Sekali sahaja") {
+                            ResultRow(Icons.Rounded.Person, "Benarkan carian kenalan", "Sekali sahaja") {
                                 contactReq.launch(Manifest.permission.READ_CONTACTS)
                             }
                         }
                     }
                     items(contacts, key = { "c_" + it.number }, span = { GridItemSpan(4) }) { c ->
-                        ResultRow("📞", c.name, c.number) {
+                        ResultRow(Icons.Rounded.Call, c.name, c.number) {
                             runCatching {
                                 ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
@@ -234,13 +243,13 @@ fun DrawerScreen(apps: List<AppEntry>) {
                     }
                     if (sets.isNotEmpty()) item(span = full) { Header("Tetapan") }
                     items(sets, key = { "t_" + it.label }, span = { GridItemSpan(4) }) { sc ->
-                        ResultRow("⚙️", sc.label, "Buka tetapan") {
+                        ResultRow(Icons.Rounded.Settings, sc.label, "Buka tetapan") {
                             runCatching { ctx.startActivity(Intent(sc.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     }
                     item(span = full) { Header("Web") }
                     item(span = full) {
-                        ResultRow("🔎", "Cari \"${q.trim()}\" di web", "Pelayar") {
+                        ResultRow(Icons.Rounded.Search, "Cari \"${q.trim()}\" di web", "Pelayar") {
                             val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q.trim())
                             runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
                                 runCatching {
@@ -253,7 +262,7 @@ fun DrawerScreen(apps: List<AppEntry>) {
                         }
                     }
                     item(span = full) {
-                        ResultRow("▶️", "Cari \"${q.trim()}\" di Play Store", "Pasang app") {
+                        ResultRow(Icons.Rounded.Shop, "Cari \"${q.trim()}\" di Play Store", "Pasang app") {
                             runCatching {
                                 ctx.startActivity(
                                     Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q.trim())))
@@ -281,10 +290,10 @@ private fun Header(t: String) {
 }
 
 @Composable
-private fun ResultRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
-    GlassBox(Modifier.fillMaxWidth().padding(vertical = 3.dp).elastic(onClick), corner = 18.dp) {
+private fun ResultRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    GlassBox(Modifier.fillMaxWidth().padding(vertical = 3.dp).elastic(onClick, label = title), corner = 18.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(icon, style = txt(20.sp))
+            Glyph(icon, null, 22.dp)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(title, style = txt(16.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -296,7 +305,7 @@ private fun ResultRow(icon: String, title: String, sub: String, onClick: () -> U
 
 fun cornerSheet(c: Corner, apps: List<AppEntry>) {
     Ui.sheet = Sheet(
-        "${c.glyph} ${c.label}",
+        c.label,
         GestureAct.entries.map { a ->
             SheetAction(a.label) { Store.edit { if (a == GestureAct.NONE) corners.remove(c) else corners[c] = "ACT:" + a.name } }
         } + SheetAction("Buka app…") {
@@ -314,7 +323,7 @@ fun drawerSheet(ctx: Context, a: AppEntry) {
             },
             SheetAction("Tambah ke dock") { if (!Layout.addDock(a.key)) Apps.toast(ctx, "Dock penuh atau sudah ada") },
             SheetAction("Masuk folder…") { folderPick(ctx, a.key, null) },
-            SheetAction("Masuk vault 🔒") { Vault.add(a.key) },
+            SheetAction("Masuk vault") { Vault.add(a.key) },
             SheetAction("Info app") { Apps.info(ctx, a.key) },
             SheetAction("Nyahpasang", danger = true) { Apps.uninstall(ctx, a.key) },
         ),
@@ -378,6 +387,12 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Toggle("Ikon bertema (warna wallpaper)", Store.themedIcons) { Store.edit { themedIcons = it } } }
             item { Toggle("Label nama app", Store.labels) { Store.edit { labels = it } } }
 
+            item { Group("Rupa") }
+            item { Toggle("Gaya minimal", Store.minimal) { Look.applyStyle(it) } }
+            item { Note("Minimal: latar rata monokrom, kaca rata, ikon bertema, tiada hiasan bergerak. Matikan untuk kembali ke gaya ekspresif.") }
+            item { Toggle("Kurangkan gerakan", Store.reduceMotion) { Store.edit { reduceMotion = it } } }
+            if (Look.systemReduced) item { Note("Animasi sistem dimatikan: kesan gerakan Origin7 turut dikurangkan.") }
+
             item { Group("Gaya Origin7") }
             item { Choice("Gaya home", Store.homeStyle, HomeStyle.entries, { it.label }) { Store.edit { homeStyle = it } } }
             item { Toggle("Riak cecair bila disentuh", Store.ripple) { Store.edit { ripple = it } } }
@@ -390,16 +405,16 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Group("Mod konteks") }
             item { Toggle("Kerja · Rumah · Tidur automatik", Store.contexts) { Store.edit { contexts = it } } }
             if (Store.contexts) {
-                item { Note("Sekarang: ${Ui.mood.icon} ${Ui.mood.label}. Kerja = Isn–Jum 8:00–17:59, Tidur = 23:00–5:59.") }
+                item { Note("Sekarang: ${Ui.mood.label}. Kerja = Isn–Jum 8:00–17:59, Tidur = 23:00–5:59.") }
                 Mood.entries.forEach { m ->
                     item {
-                        Row2("${m.icon} ${m.label}: halaman", "${(Store.moodPage[m] ?: 0) + 1}") {
+                        Row2("${m.label}: halaman", "${(Store.moodPage[m] ?: 0) + 1}") {
                             Store.edit { moodPage[m] = ((moodPage[m] ?: 0) + 1) % pages }
                         }
                     }
                     item {
                         val n = Store.moodDock[m]?.size ?: 0
-                        Row2("${m.icon} ${m.label}: dock", if (n == 0) "Biasa" else "$n app") {
+                        Row2("${m.label}: dock", if (n == 0) "Biasa" else "$n app") {
                             Ui.sheet = Sheet(
                                 "Dock ${m.label}",
                                 listOf(
@@ -468,7 +483,7 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Note("Tanpa akses, cadangan dibina dari app yang dibuka melalui Origin7 sahaja.") }
 
             item { Group("Privasi") }
-            item { Action("Buka Vault 🔒 (atau leret kiri pada dock)") { Vault.open(ctx) } }
+            item { Action("Buka Vault (atau leret kiri pada dock)") { Vault.open(ctx) } }
             item { Action("Tukar PIN Origin7") { Auth.changePin(ctx) } }
             item {
                 Action("App mod tetamu (${Store.guestApps.size})") {
@@ -509,7 +524,7 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Note("Tarik dari bucu skrin ke tengah. Bucu kosong tak aktif.") }
             Corner.entries.forEach { c ->
                 item {
-                    Row2("${c.glyph} ${c.label}", cornerLabel(Store.corners[c] ?: "", byKey)) { cornerSheet(c, apps) }
+                    Row2(c.label, cornerLabel(Store.corners[c] ?: "", byKey)) { cornerSheet(c, apps) }
                 }
             }
             item {
@@ -549,7 +564,7 @@ fun SettingsScreen(apps: List<AppEntry>) {
             }
             item {
                 Spacer(Modifier.height(24.dp))
-                Text("Origin7 Launcher 7.1.0 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
+                Text("Origin7 Launcher 7.2.0 · Ketick", style = txt(12.sp, color = Color.White.copy(alpha = 0.6f)))
                 Spacer(Modifier.height(40.dp))
             }
         }

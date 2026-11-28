@@ -62,7 +62,7 @@ object Apps {
             val y = r.top.toInt()
             val w = r.width.toInt().coerceAtLeast(1)
             val h = r.height.toInt().coerceAtLeast(1)
-            when (Store.openAnim) {
+            when (Look.openAnim) {
                 OpenAnim.SCALE -> ActivityOptions.makeScaleUpAnimation(v, x, y, w, h)
                 OpenAnim.REVEAL -> ActivityOptions.makeClipRevealAnimation(v, x, y, w, h)
                 OpenAnim.SYSTEM -> null

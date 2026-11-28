@@ -43,6 +43,14 @@ Launcher peribadi Ketick gaya "OriginOS 7" untuk **Redmi Turbo 5 Max** (Android 
 7. **Mod konteks** Kerja / Rumah / Tidur: halaman & dock sendiri, Tidur = gelap
 8. **Smart Stack berubah bentuk** bila muzik/pemasa aktif
 
+## Minimal (7.2) — audit UI/UX Pro Max
+1. **Gaya minimal** (lalai): latar zinc rata monokrom + satu aksen biru, kaca rata tanpa pecahan warna/kilauan, ikon bertema. Tetapan > Rupa > Gaya minimal (matikan = gaya ekspresif).
+2. **Kurangkan gerakan**: ikut "Animator duration scale = off" sistem atau suis sendiri. Aurora jadi statik; riak, paralaks, 3D, ikon bernafas, dock membesar & peralihan halaman dimatikan.
+3. **Ikon vektor** (Material Rounded) ganti semua emoji.
+4. **Kontras teks**: bayang lebih pekat atas wallpaper gambar/hidup; teks minimum 12sp; kalendar baru (tarikh besar + minggu ini).
+5. **Aksesibiliti**: label TalkBack pada butang ikon, app dock & jubin panel (Hidup/Mati); sasaran sentuh >= 48dp.
+6. **Alternatif gestur**: menu home (tekan lama) kini ada Semua app & carian, Vault dan Papan pemuka (-1).
+
 ## Guna
 | Aksi | Hasil |
 |---|---|

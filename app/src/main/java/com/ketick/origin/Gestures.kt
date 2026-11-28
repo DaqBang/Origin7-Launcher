@@ -21,8 +21,8 @@ enum class GestureAct(val label: String) {
     EDIT("Mod edit home"),
 }
 
-enum class Corner(val label: String, val glyph: String) {
-    TL("Atas kiri", "◤"), TR("Atas kanan", "◥"), BL("Bawah kiri", "◣"), BR("Bawah kanan", "◢")
+enum class Corner(val label: String) {
+    TL("Atas kiri"), TR("Atas kanan"), BL("Bawah kiri"), BR("Bawah kanan")
 }
 
 fun Corner.alignment(): Alignment = when (this) {
