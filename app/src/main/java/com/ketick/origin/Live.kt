@@ -126,7 +126,7 @@ half4 main(float2 fc) {
     col = mix(col, c1, smoothstep(0.35, 1.0, a) * 0.85);
     col = mix(col, c2, smoothstep(0.40, 1.0, b) * 0.70);
     col = mix(col, c3, smoothstep(0.50, 1.0, c) * 0.55 * (1.1 - p.y));
-    float v = smoothstep(1.25, 0.25, length(p - 0.5) * 1.4);
+    float v = 1.0 - smoothstep(0.25, 1.25, length(p - 0.5) * 1.4);
     col *= 0.78 + 0.22 * v;
     return half4(half3(col), 1.0);
 }
