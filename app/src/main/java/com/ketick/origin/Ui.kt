@@ -91,8 +91,19 @@ object Ui {
     var edit by mutableStateOf(false)
     var focusSearch by mutableStateOf(false)
 
-    /** Mod gelap berkesan (tetapan + sistem). */
+    /** Mod gelap berkesan (tetapan + sistem + mod Tidur). */
     var dark by mutableStateOf(false)
+    var resumed by mutableStateOf(false)
+    var mood by mutableStateOf(currentMood())
+    var moodTick by mutableIntStateOf(0)
+
+    /** Mesej ringkas di Island (cth tukar mod konteks). */
+    var flashText by mutableStateOf("")
+    var flashTick by mutableIntStateOf(0)
+    fun flash(msg: String) {
+        flashText = msg
+        flashTick++
+    }
 
     /** Kedudukan ikon terakhir yang diketuk (untuk animasi buka app). */
     var launchFrom: Rect? = null
@@ -109,7 +120,13 @@ object Ui {
     }
 }
 
-fun accent(): Color = if (Store.accent == 0) Backdrop.accentAuto else Color(Store.accent)
+fun accent(): Color {
+    // #6 Warna ikut album art bila muzik dimainkan.
+    val art = Island.artColors
+    if (Store.musicColor && art != null && Island.media?.playing == true) return art[0]
+    if (Store.accent != 0) return Color(Store.accent)
+    return if (Store.wallSource == WallSource.LIVE) Aurora.accent() else Backdrop.accentAuto
+}
 
 /** Gaya teks: putih dapat bayang lembut supaya jelas atas wallpaper. */
 fun txt(size: TextUnit, weight: FontWeight = FontWeight.Normal, color: Color = Backdrop.on): TextStyle =

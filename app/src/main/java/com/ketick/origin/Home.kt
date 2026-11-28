@@ -60,6 +60,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.exp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.systemGestureExclusion
@@ -90,9 +95,20 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
     val pageU by rememberUpdatedState(pager.currentPage - off)
     val swipePx = with(density) { 80.dp.toPx() }
 
+    // #7 Mod konteks bertukar: lompat ke halaman konteks.
+    LaunchedEffect(Ui.moodTick) {
+        if (Ui.moodTick > 0 && Store.contexts) {
+            val gp = (Store.moodPage[Ui.mood] ?: 0).coerceIn(0, Store.pages - 1)
+            pager.animateScrollToPage(off + gp)
+        }
+    }
+
     // Butang Home semasa di home: balik ke halaman pertama.
     LaunchedEffect(Ui.homeTick) {
-        if (Ui.homeTick > 0) pager.animateScrollToPage(off)
+        if (Ui.homeTick > 0) {
+            val gp = if (Store.contexts) (Store.moodPage[Ui.mood] ?: 0).coerceIn(0, Store.pages - 1) else 0
+            pager.animateScrollToPage(off + gp)
+        }
     }
 
     val zonePx = with(density) { 84.dp.toPx() }
@@ -110,6 +126,7 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!activeU) return@awaitEachGesture
+                    Ripples.add(down.position)
                     val start = down.position
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
@@ -227,10 +244,14 @@ fun HomeScreen(apps: List<AppEntry>, active: Boolean) {
                     if (page < off) {
                         Dashboard()
                     } else {
-                        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-                            val cw = constraints.maxWidth / Store.cols.toFloat()
-                            val ch = constraints.maxHeight / Store.rows.toFloat()
-                            PageGrid(page - off, cw, ch, byKey)
+                        Column(Modifier.fillMaxSize()) {
+                            // #5 Gaya majalah: tipografi besar di halaman pertama.
+                            if (Store.homeStyle == HomeStyle.MAGAZINE && page - off == 0) MagazineHeader()
+                            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp)) {
+                                val cw = constraints.maxWidth / Store.cols.toFloat()
+                                val ch = constraints.maxHeight / Store.rows.toFloat()
+                                PageGrid(page - off, cw, ch, byKey)
+                            }
                         }
                     }
                 }
@@ -378,6 +399,13 @@ private fun CellBox(c: Cell, cw: Float, ch: Float, content: @Composable () -> Un
         }
     }
     val moving = Ui.moving == c.id
+    val depthPx = with(density) {
+        when (c.type) {
+            CellType.WIDGET -> 12.dp
+            CellType.FOLDER -> 9.dp
+            CellType.APP -> 6.dp
+        }.toPx()
+    }
     val pulse = if (moving) {
         val t = rememberInfiniteTransition(label = "pulse")
         t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a").value
@@ -392,6 +420,12 @@ private fun CellBox(c: Cell, cw: Float, ch: Float, content: @Composable () -> Un
                 scaleX = enter.value
                 scaleY = enter.value
                 alpha = pulse
+                // #3 Lapisan bergerak ikut kecondongan (lebih dekat = lebih jauh bergerak).
+                if (Store.depth3d) {
+                    val t = Tilt.offset
+                    translationX = -t.x * depthPx
+                    translationY = -t.y * depthPx
+                }
             }
             .padding(if (c.type == CellType.APP || (c.type == CellType.FOLDER && c.w == 1)) 0.dp else 6.dp),
     ) { content() }
@@ -460,31 +494,72 @@ private fun PageDots(pager: PagerState) {
     }
 }
 
+/** #4 Dock membesar ala macOS + leret laju ke kiri = Vault + gosok & lepas = buka app. */
 @Composable
 private fun DockBar(byKey: Map<String, AppEntry>) {
     val ctx = LocalContext.current
-    val apps = Store.dock.mapNotNull { byKey[it] }
-    val icon = Store.iconSize.dp
     val density = LocalDensity.current
-    val thr = with(density) { 90.dp.toPx() }
-    GlassBox(
+    val apps = dockKeys().mapNotNull { byKey[it] }
+    val icon = Store.iconSize.dp
+    val slotPx = with(density) { (icon + 10.dp).toPx() }
+    val flingPx = with(density) { 90.dp.toPx() }
+    var fingerX by remember { mutableStateOf<Float?>(null) }
+    var widthPx by remember { mutableFloatStateOf(0f) }
+    val appsU by rememberUpdatedState(apps)
+
+    fun center(i: Int, n: Int): Float {
+        val gap = (widthPx - n * slotPx) / (n + 1)
+        return gap * (i + 1) + slotPx * i + slotPx / 2
+    }
+
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .height(icon + 30.dp)
+            .onSizeChanged { widthPx = it.width.toFloat() }
+            .graphicsLayer {
+                if (Store.depth3d) {
+                    translationX = -Tilt.offset.x * 3.dp.toPx()
+                    translationY = -Tilt.offset.y * 3.dp.toPx()
+                }
+            }
             .pointerInput(Unit) {
-                // #18 Leret kiri pada dock = buka Vault.
-                var acc = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { acc = 0f },
-                    onDragEnd = { if (acc < -thr) Vault.open(ctx) },
-                ) { ch, dx ->
-                    acc += dx
-                    ch.consume()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val t0 = down.uptimeMillis
+                    val x0 = down.position.x
+                    if (Store.dockMagnify) fingerX = x0
+                    var owned = false
+                    var last = down.position
+                    var lastT = t0
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        last = ch.position
+                        lastT = ch.uptimeMillis
+                        if (Store.dockMagnify) fingerX = last.x
+                        if (!owned && abs(last.x - x0) > viewConfiguration.touchSlop) owned = true
+                        if (owned) ch.consume()
+                        if (!ch.pressed) break
+                    }
+                    fingerX = null
+                    if (!owned) return@awaitEachGesture
+                    val dx = last.x - x0
+                    val list = appsU
+                    if (dx < -flingPx && lastT - t0 < 450) {
+                        Vault.open(ctx)
+                    } else if (Store.dockMagnify && list.isNotEmpty()) {
+                        val i = list.indices.minByOrNull { abs(center(it, list.size) - last.x) } ?: return@awaitEachGesture
+                        if (abs(center(i, list.size) - last.x) < slotPx * 0.7f) {
+                            Ui.launchFrom = null
+                            Apps.launch(ctx, list[i].key)
+                        }
+                    }
                 }
             },
-        corner = 32.dp,
     ) {
+        GlassBox(Modifier.matchParentSize(), corner = 32.dp, elevation = 14.dp) {}
         if (apps.isEmpty()) {
             Text(
                 "Dock kosong · tekan lama app > Tambah ke dock",
@@ -498,18 +573,87 @@ private fun DockBar(byKey: Map<String, AppEntry>) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                apps.forEach { a ->
-                    Box(Modifier.size(icon + 10.dp)) {
-                        AppIconCell(
-                            a,
-                            onClick = { Apps.launch(ctx, a.key) },
-                            onLong = { dockSheet(ctx, a) },
-                            label = false,
-                        )
+                apps.forEachIndexed { i, a ->
+                    key(a.key) {
+                        val fx = fingerX
+                        val target = if (fx == null || widthPx == 0f) {
+                            1f
+                        } else {
+                            val d = (fx - center(i, apps.size)) / (slotPx * 1.1f)
+                            1f + 0.5f * exp(-d * d)
+                        }
+                        val sc by animateFloatAsState(target, spring(dampingRatio = 0.6f, stiffness = 520f), label = "mag")
+                        Box(
+                            Modifier
+                                .size(icon + 10.dp)
+                                .zIndex(sc)
+                                .graphicsLayer {
+                                    scaleX = sc
+                                    scaleY = sc
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                },
+                        ) {
+                            AppIconCell(a, onClick = { Apps.launch(ctx, a.key) }, onLong = { dockSheet(ctx, a) }, label = false)
+                            if (fx != null && sc > 1.32f) {
+                                Text(
+                                    a.label,
+                                    style = txt(9.sp, FontWeight.Medium, Color.White),
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset(y = (-18).dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** #5 Kepala gaya majalah. */
+@Composable
+private fun MagazineHeader() {
+    val now = rememberNow()
+    val ms = java.util.Locale.forLanguageTag("ms-MY")
+    val wx = Weather.data
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.36f)
+            .graphicsLayer {
+                if (Store.depth3d) {
+                    translationX = -Tilt.offset.x * 16.dp.toPx()
+                    translationY = -Tilt.offset.y * 16.dp.toPx()
+                }
+            }
+            .padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", ms)).uppercase(),
+            style = txt(18.sp, FontWeight.Black, accent()).copy(letterSpacing = 6.sp),
+        )
+        Text(
+            now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+            style = txt(104.sp, FontWeight.Thin).copy(letterSpacing = (-4).sp, lineHeight = 104.sp),
+        )
+        Text(
+            now.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", ms)),
+            style = txt(20.sp, FontWeight.Light),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            listOfNotNull(
+                wx?.let { "${wxIcon(it.code)} ${it.temp}° ${wxLabel(it.code)}" },
+                "🔋 ${Power.pct}%",
+                if (Store.contexts) "${Ui.mood.icon} ${Ui.mood.label}" else null,
+            ).joinToString("   "),
+            style = txt(13.sp, FontWeight.Medium),
+        )
     }
 }
 

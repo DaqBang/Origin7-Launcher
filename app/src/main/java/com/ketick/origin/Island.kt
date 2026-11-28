@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import androidx.palette.graphics.Palette
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -52,6 +54,11 @@ object Island {
     var timer by mutableStateOf<TimerInfo?>(null)
     private var controller: MediaController? = null
 
+    /** [utama, gelap, cerah] dari album art. */
+    var artColors by mutableStateOf<List<Color>?>(null)
+        private set
+    private var lastArt: Bitmap? = null
+
     private val cb = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
         override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
@@ -78,6 +85,23 @@ object Island {
         val c = controller
         val md = c?.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (art == null) {
+            lastArt = null
+            artColors = null
+        } else if (art !== lastArt) {
+            lastArt = art
+            artColors = runCatching {
+                val soft = if (art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) else art
+                val p = Palette.from(soft).maximumColorCount(16).generate()
+                val main = p.getVibrantColor(p.getDominantColor(0xFF5B5BFF.toInt()))
+                val dark = p.getDarkVibrantColor(p.getDarkMutedColor(0xFF101020.toInt()))
+                val light = p.getLightVibrantColor(p.getLightMutedColor(0xFFB9A8FF.toInt()))
+                listOf(Color(main), Color(dark), Color(light))
+            }.getOrNull()
+        }
         media = if (c == null || title.isNullOrBlank()) {
             null
         } else {
@@ -148,6 +172,9 @@ class IslandService : NotificationListenerService() {
     }
 }
 
+private fun artColors(): List<Color>? =
+    if (Store.musicColor && Island.media?.playing == true) Island.artColors else null
+
 private fun fmt(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
@@ -172,7 +199,15 @@ fun IslandView() {
             delay(1000)
         }
     }
-    if (!Store.island || (m == null && t == null && !showCharge)) return
+    var showFlash by remember { mutableStateOf(false) }
+    LaunchedEffect(Ui.flashTick) {
+        if (Ui.flashTick > 0) {
+            showFlash = true
+            delay(2600)
+            showFlash = false
+        }
+    }
+    if (!Store.island || (m == null && t == null && !showCharge && !showFlash)) return
     var expanded by remember { mutableStateOf(false) }
     val white = Color.White
 
@@ -183,10 +218,11 @@ fun IslandView() {
                 .widthIn(min = 140.dp, max = 330.dp)
                 .elastic(onClick = { expanded = !expanded }),
             corner = 24.dp,
-            tint = Color.Black.copy(alpha = 0.55f),
+            tint = (artColors()?.get(1) ?: Color.Black).copy(alpha = 0.6f),
         ) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 when {
+                    showFlash -> Text(Ui.flashText, style = txt(14.sp, FontWeight.Medium, white))
                     showCharge -> Text("⚡ Mengecas · ${Power.pct}%", style = txt(14.sp, FontWeight.Medium, white))
                     m != null -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {

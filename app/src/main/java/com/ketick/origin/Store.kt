@@ -57,8 +57,10 @@ val ACCENTS: List<Pair<String, Int>> = listOf(
 
 enum class DarkMode(val label: String) { SYSTEM("Ikut sistem"), LIGHT("Cerah"), DARK("Gelap") }
 
+enum class HomeStyle(val label: String) { STANDARD("Standard"), MAGAZINE("Majalah") }
+
 enum class WallSource(val label: String) {
-    AUTO("AUTO SIANG/MALAM"), DAY("SIANG"), NIGHT("MALAM"), CUSTOM("GAMBAR SENDIRI")
+    AUTO("AUTO SIANG/MALAM"), DAY("SIANG"), NIGHT("MALAM"), LIVE("HIDUP (AURORA)"), CUSTOM("GAMBAR SENDIRI")
 }
 
 /** Satu item di home: app, folder atau widget, dengan kedudukan grid. */
@@ -132,6 +134,18 @@ object Store {
     var themedIcons by mutableStateOf(false)
     var darkMode by mutableStateOf(DarkMode.SYSTEM)
 
+    // Gaya fresh
+    var ripple by mutableStateOf(true)
+    var depth3d by mutableStateOf(true)
+    var dockMagnify by mutableStateOf(true)
+    var homeStyle by mutableStateOf(HomeStyle.STANDARD)
+    var musicColor by mutableStateOf(true)
+    var morph by mutableStateOf(true)
+    var contexts by mutableStateOf(false)
+    var sleepDark by mutableStateOf(true)
+    val moodPage = mutableStateMapOf<Mood, Int>()
+    val moodDock = mutableStateMapOf<Mood, List<String>>()
+
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         sp = ctx.getSharedPreferences("origin", Context.MODE_PRIVATE)
@@ -173,6 +187,18 @@ object Store {
         iconPack = sp.getString("iconPack", "") ?: ""
         iconShape = sp.getString("iconShape", null)?.let { v -> IconShape.entries.firstOrNull { it.name == v } } ?: IconShape.SQUIRCLE
         themedIcons = sp.getBoolean("themedIcons", false)
+        ripple = sp.getBoolean("ripple", true)
+        depth3d = sp.getBoolean("depth3d", true)
+        dockMagnify = sp.getBoolean("dockMagnify", true)
+        homeStyle = sp.getString("homeStyle", null)?.let { v -> HomeStyle.entries.firstOrNull { it.name == v } } ?: HomeStyle.STANDARD
+        musicColor = sp.getBoolean("musicColor", true)
+        morph = sp.getBoolean("morph", true)
+        contexts = sp.getBoolean("contexts", false)
+        sleepDark = sp.getBoolean("sleepDark", true)
+        Mood.entries.forEach { m ->
+            moodPage[m] = sp.getInt("mood_page_${m.name}", 0)
+            moodDock[m] = lines("mood_dock_${m.name}")
+        }
         darkMode = sp.getString("darkMode", null)?.let { v -> DarkMode.entries.firstOrNull { it.name == v } } ?: DarkMode.SYSTEM
 
         runCatching {
@@ -236,6 +262,20 @@ object Store {
             .putString("iconShape", iconShape.name)
             .putBoolean("themedIcons", themedIcons)
             .putString("darkMode", darkMode.name)
+            .putBoolean("ripple", ripple)
+            .putBoolean("depth3d", depth3d)
+            .putBoolean("dockMagnify", dockMagnify)
+            .putString("homeStyle", homeStyle.name)
+            .putBoolean("musicColor", musicColor)
+            .putBoolean("morph", morph)
+            .putBoolean("contexts", contexts)
+            .putBoolean("sleepDark", sleepDark)
+            .also { e ->
+                Mood.entries.forEach { m ->
+                    e.putInt("mood_page_${m.name}", moodPage[m] ?: 0)
+                    e.putString("mood_dock_${m.name}", (moodDock[m] ?: emptyList()).joinToString("\n"))
+                }
+            }
             .also { e -> Corner.entries.forEach { c -> e.putString("corner_${c.name}", corners[c] ?: "") } }
             .apply()
     }

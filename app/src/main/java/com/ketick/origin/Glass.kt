@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -77,6 +79,10 @@ object Backdrop {
         private set
     var margin by mutableStateOf(0f)
         private set
+    var screenW by mutableStateOf(1080f)
+        private set
+    var screenH by mutableStateOf(2400f)
+        private set
 
     private var onWall by mutableStateOf(Color.White)
     private var lightWall by mutableStateOf(false)
@@ -106,6 +112,7 @@ object Backdrop {
             val bw = (w + 2 * m).toInt()
             val bh = (h + 2 * m).toInt()
             val bmp = when (Store.wallSource) {
+                WallSource.LIVE -> generate(bw / 8, bh / 8, isNight() || Ui.dark)
                 WallSource.CUSTOM -> Wall.loadCropped(ctx, bw, bh) ?: generate(bw, bh, isNight())
                 WallSource.DAY -> generate(bw, bh, false)
                 WallSource.NIGHT -> generate(bw, bh, true)
@@ -115,16 +122,18 @@ object Backdrop {
             val accent = pal.getVibrantColor(pal.getLightVibrantColor(0xFF4F8BFF.toInt()))
             val px = Bitmap.createScaledBitmap(bmp, 1, 1, true).getPixel(0, 0)
             val lum = Color(px).luminance()
-            Quad(bmp.asImageBitmap(), m, Color(accent), lum)
+            Quad(bmp.asImageBitmap(), m, Color(accent), lum, w.toFloat(), h.toFloat())
         }
+        screenW = result.w
+        screenH = result.h
         image = result.img
         margin = result.margin
         accentAuto = result.accent
-        lightWall = result.lum > 0.6f
+        lightWall = result.lum > 0.6f && Store.wallSource != WallSource.LIVE
         onWall = if (lightWall) Color(0xFF15161A) else Color.White
     }
 
-    private data class Quad(val img: ImageBitmap, val margin: Float, val accent: Color, val lum: Float)
+    private data class Quad(val img: ImageBitmap, val margin: Float, val accent: Color, val lum: Float, val w: Float, val h: Float)
 
     private fun c(v: Long) = v.toInt()
 
@@ -215,7 +224,7 @@ object Tilt : SensorEventListener {
     private var running = false
 
     fun start(ctx: Context) {
-        if (running || (!Store.parallax && !Store.dynLight)) return
+        if (running || (!Store.parallax && !Store.dynLight && !Store.depth3d)) return
         val sm = ctx.getSystemService(SensorManager::class.java) ?: return
         val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)
@@ -252,7 +261,12 @@ object Tilt : SensorEventListener {
 }
 
 /** Lukis wallpaper supaya selari dengan skrin, dari kedudukan [origin] dalam root. */
-fun DrawScope.drawBackdrop(origin: Offset) {
+fun DrawScope.drawBackdrop(origin: Offset, live: RuntimeShader? = null) {
+    if (Store.wallSource == WallSource.LIVE && live != null) {
+        Aurora.apply(live, origin, Backdrop.screenW, Backdrop.screenH)
+        drawRect(ShaderBrush(live))
+        return
+    }
     val img = Backdrop.image ?: return
     val t = if (Store.parallax) Tilt.offset else Offset.Zero
     val m = Backdrop.margin
@@ -262,8 +276,17 @@ fun DrawScope.drawBackdrop(origin: Offset) {
 
 @Composable
 fun BackdropLayer() {
-    ComposeCanvas(Modifier.fillMaxSize()) {
-        if (Backdrop.image == null) drawRect(Color(0xFF0B1026)) else drawBackdrop(Offset.Zero)
+    val live = remember { RuntimeShader(AURORA_SRC) }
+    ComposeCanvas(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // #2 Riak sentuhan pada wallpaper.
+                renderEffect = RippleFx.effect(size.width, size.height, Fx.now)?.asComposeRenderEffect()
+            },
+    ) {
+        Fx.now // baca supaya dilukis semula setiap bingkai bila hidup
+        if (Backdrop.image == null && Store.wallSource != WallSource.LIVE) drawRect(Color(0xFF0B1026)) else drawBackdrop(Offset.Zero, live)
     }
 }
 
@@ -277,6 +300,11 @@ uniform float2 size;
 uniform float radius;
 uniform float2 light;
 uniform float strength;
+uniform float2 origin;
+uniform float4 r0;
+uniform float4 r1;
+uniform float4 r2;
+$RIPPLE_FN
 
 float sdRound(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + r;
@@ -296,12 +324,14 @@ half4 main(float2 fc) {
         sdRound(p + ex, c, radius) - sdRound(p - ex, c, radius),
         sdRound(p + ey, c, radius) - sdRound(p - ey, c, radius));
     n = normalize(n + float2(0.0001, 0.0001));
-    float2 s = clamp(fc - n * e * strength, float2(1.0), size - 1.0);
+    float2 q = fc + origin;
+    float2 dsp = rip(q, r0) + rip(q, r1) + rip(q, r2);
+    float2 s = clamp(fc - n * e * strength + dsp, float2(1.0), size - 1.0);
     half4 col = content.eval(s);
     float2 sr = clamp(s - n * e * 3.0, float2(1.0), size - 1.0);
     col.r = content.eval(sr).r;
     float2 L = normalize(light + float2(0.0001, 0.0));
-    half spec = half(pow(clamp(dot(n, L), 0.0, 1.0), 3.0) * e * 0.5);
+    half spec = half(pow(clamp(dot(n, L), 0.0, 1.0), 3.0) * e * 0.5 + length(dsp) * 0.012);
     col.rgb = col.rgb + half3(spec, spec, spec);
     return col;
 }
@@ -316,6 +346,7 @@ fun GlassBox(
     modifier: Modifier = Modifier,
     corner: Dp = 26.dp,
     tint: Color? = null,
+    elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -323,10 +354,13 @@ fun GlassBox(
     var pos by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val shader = remember { RuntimeShader(GLASS_SRC) }
+    val live = remember { RuntimeShader(AURORA_SRC) }
     val cornerPx = with(density) { corner.toPx() }
     val blurPx = with(density) { Store.glassBlur.dp.toPx() }
     val refrPx = with(density) { Store.refraction.dp.toPx() } * 0.5f
+    val art = if (Store.musicColor && Island.media?.playing == true) Island.artColors else null
     val fill = tint ?: when {
+        art != null -> art[1].copy(alpha = if (Ui.dark) 0.42f else 0.22f)
         Ui.dark -> Color(0xFF0E1016).copy(alpha = 0.38f)
         Backdrop.light -> Color.White.copy(alpha = 0.22f)
         else -> Color.White.copy(alpha = 0.10f)
@@ -339,6 +373,13 @@ fun GlassBox(
                 pos = it.positionInRoot()
                 size = it.size
             }
+            .then(
+                if (elevation > 0.dp && Store.depth3d) {
+                    Modifier.shadow(elevation, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.45f))
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape),
     ) {
         ComposeCanvas(
@@ -351,6 +392,8 @@ fun GlassBox(
                         shader.setFloatUniform("radius", cornerPx.coerceAtMost(size.minDimension / 2f))
                         shader.setFloatUniform("light", -0.55f + t.x * 0.9f, -0.83f + t.y * 0.9f)
                         shader.setFloatUniform("strength", refrPx)
+                        shader.setFloatUniform("origin", pos.x, pos.y)
+                        Ripples.apply(shader, Fx.now)
                         val refr = RenderEffect.createRuntimeShaderEffect(shader, "content")
                         renderEffect = if (blurPx > 0f) {
                             val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
@@ -360,7 +403,10 @@ fun GlassBox(
                         }
                     }
                 },
-        ) { drawBackdrop(pos) }
+        ) {
+            Fx.now
+            drawBackdrop(pos, live)
+        }
         Box(
             Modifier
                 .matchParentSize()

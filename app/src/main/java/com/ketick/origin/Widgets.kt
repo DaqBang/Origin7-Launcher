@@ -2,6 +2,7 @@ package com.ketick.origin
 
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -106,7 +107,7 @@ fun BoxScope.SuggestFace(labels: Boolean) {
 
 @Composable
 fun GlassCard(onClick: () -> Unit = {}, onLong: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    GlassBox(Modifier.fillMaxSize().elastic(onClick, onLong), corner = 26.dp) {
+    GlassBox(Modifier.fillMaxSize().elastic(onClick, onLong), corner = 26.dp, elevation = 12.dp) {
         Box(Modifier.fillMaxSize().padding(14.dp), content = content)
     }
 }
@@ -153,8 +154,15 @@ private fun autoPage(): Int = when (LocalTime.now().hour) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SmartStack(wide: Boolean, onLong: () -> Unit) {
-    val count = 4
+    // #8 Bila muzik/pemasa aktif, muncul halaman "Langsung" dan stack berubah bentuk.
+    val live = Store.morph && (Island.media?.playing == true || Island.timer != null)
+    val count = if (live) 5 else 4
     val state = rememberPagerState(initialPage = autoPage()) { count }
+    LaunchedEffect(live) {
+        if (live) state.animateScrollToPage(4) else if (state.currentPage >= 4) state.animateScrollToPage(autoPage())
+    }
+    val corner by animateDpAsState(if (live) 40.dp else 26.dp, spring(dampingRatio = 0.5f, stiffness = 200f), label = "corner")
+    val pop by animateFloatAsState(if (live) 1.035f else 1f, spring(dampingRatio = 0.45f, stiffness = 220f), label = "pop")
     var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.isScrollInProgress) {
         if (state.isScrollInProgress) lastTouch = System.currentTimeMillis()
@@ -169,7 +177,15 @@ fun SmartStack(wide: Boolean, onLong: () -> Unit) {
             }
         }
     }
-    GlassBox(Modifier.fillMaxSize(), corner = 26.dp) {
+    GlassBox(
+        Modifier.fillMaxSize().graphicsLayer {
+            scaleX = pop
+            scaleY = pop
+        },
+        corner = corner,
+        tint = if (live) accent().copy(alpha = 0.28f) else null,
+        elevation = 12.dp,
+    ) {
         VerticalPager(state, Modifier.fillMaxSize()) { i ->
             Box(
                 Modifier
@@ -181,7 +197,8 @@ fun SmartStack(wide: Boolean, onLong: () -> Unit) {
                     0 -> WeatherFace(wide)
                     1 -> ClockFace(wide)
                     2 -> BatteryFace(wide)
-                    else -> CalendarFace()
+                    3 -> CalendarFace()
+                    else -> LiveFace(wide)
                 }
             }
         }
@@ -202,6 +219,38 @@ fun SmartStack(wide: Boolean, onLong: () -> Unit) {
 }
 
 // ---------- Muka widget ----------
+
+/** Halaman "Langsung": muzik atau pemasa. */
+@Composable
+fun LiveFace(wide: Boolean) {
+    val m = Island.media
+    val t = Island.timer
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(t) {
+        while (t != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        if (m != null) {
+            Text("SEDANG DIMAINKAN", style = txt(10.sp, FontWeight.Bold, accent()))
+            Text(m.title, style = txt(if (wide) 20.sp else 15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (m.artist.isNotBlank()) Text(m.artist, style = txt(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("⏮", style = txt(22.sp), modifier = Modifier.elastic({ Island.prev() }))
+                Text(if (m.playing) "⏸" else "▶", style = txt(22.sp), modifier = Modifier.elastic({ Island.toggle() }))
+                Text("⏭", style = txt(22.sp), modifier = Modifier.elastic({ Island.next() }))
+            }
+        } else if (t != null) {
+            val ms = (if (t.countDown) t.base - now else now - t.base).coerceAtLeast(0) / 1000
+            Text("⏱ ${t.app.uppercase()}", style = txt(10.sp, FontWeight.Bold, accent()))
+            Text("%02d:%02d".format(ms / 60, ms % 60), style = txt(if (wide) 48.sp else 36.sp, FontWeight.Light))
+            if (t.title.isNotBlank()) Text(t.title, style = txt(12.sp), maxLines = 1)
+        }
+    }
+}
 
 @Composable
 fun ClockFace(wide: Boolean) {

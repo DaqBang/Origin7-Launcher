@@ -33,6 +33,16 @@ Launcher peribadi Ketick gaya "OriginOS 7" untuk **Redmi Turbo 5 Max** (Android 
 24. **Pek ikon** (ADW/Nova/GO) + 5 bentuk ikon
 25. **Ikon bertema** ikut warna wallpaper (guna ikon monokrom Android 13)
 
+## Gaya fresh (7.1)
+1. **Wallpaper hidup Aurora** (shader AGSL): mengalir, condong ikut telefon, warna ikut waktu (subuh/siang/senja/malam)
+2. **Riak cecair** merebak di wallpaper & semua kaca bila disentuh
+3. **Home 3D berlapis**: widget, ikon, dock bergerak pada kedalaman berbeza + bayang lembut
+4. **Dock membesar** ala macOS; gosok & lepas = buka app; leret laju kiri = Vault
+5. **Gaya majalah**: jam & tarikh tipografi besar di halaman pertama
+6. **Warna ikut muzik**: aksen, kaca, Island & aurora ikut album art
+7. **Mod konteks** Kerja / Rumah / Tidur: halaman & dock sendiri, Tidur = gelap
+8. **Smart Stack berubah bentuk** bila muzik/pemasa aktif
+
 ## Guna
 | Aksi | Hasil |
 |---|---|

@@ -378,6 +378,41 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Toggle("Ikon bertema (warna wallpaper)", Store.themedIcons) { Store.edit { themedIcons = it } } }
             item { Toggle("Label nama app", Store.labels) { Store.edit { labels = it } } }
 
+            item { Group("Gaya Origin7") }
+            item { Choice("Gaya home", Store.homeStyle, HomeStyle.entries, { it.label }) { Store.edit { homeStyle = it } } }
+            item { Toggle("Riak cecair bila disentuh", Store.ripple) { Store.edit { ripple = it } } }
+            item { Toggle("Home 3D berlapis (+ bayang)", Store.depth3d) { Store.edit { depth3d = it } } }
+            item { Toggle("Dock membesar", Store.dockMagnify) { Store.edit { dockMagnify = it } } }
+            item { Toggle("Warna ikut album muzik", Store.musicColor) { Store.edit { musicColor = it } } }
+            item { Toggle("Smart Stack berubah bentuk", Store.morph) { Store.edit { morph = it } } }
+            item { Note("Wallpaper hidup: Wallpaper > Sumber > HIDUP (AURORA). 3D & paralaks berkesan selepas kembali ke home.") }
+
+            item { Group("Mod konteks") }
+            item { Toggle("Kerja · Rumah · Tidur automatik", Store.contexts) { Store.edit { contexts = it } } }
+            if (Store.contexts) {
+                item { Note("Sekarang: ${Ui.mood.icon} ${Ui.mood.label}. Kerja = Isn–Jum 8:00–17:59, Tidur = 23:00–5:59.") }
+                Mood.entries.forEach { m ->
+                    item {
+                        Row2("${m.icon} ${m.label}: halaman", "${(Store.moodPage[m] ?: 0) + 1}") {
+                            Store.edit { moodPage[m] = ((moodPage[m] ?: 0) + 1) % pages }
+                        }
+                    }
+                    item {
+                        val n = Store.moodDock[m]?.size ?: 0
+                        Row2("${m.icon} ${m.label}: dock", if (n == 0) "Biasa" else "$n app") {
+                            Ui.sheet = Sheet(
+                                "Dock ${m.label}",
+                                listOf(
+                                    SheetAction("Salin dock semasa ke ${m.label}") { Store.edit { moodDock[m] = dock.toList() } },
+                                    SheetAction("Guna dock biasa") { Store.edit { moodDock[m] = emptyList() } },
+                                ),
+                            )
+                        }
+                    }
+                }
+                item { Toggle("Tidur = mod gelap", Store.sleepDark) { Store.edit { sleepDark = it } } }
+            }
+
             item { Group("Paparan") }
             item { Choice("Mod gelap", Store.darkMode, DarkMode.entries, { it.label }) { Store.edit { darkMode = it } } }
 
@@ -514,7 +549,7 @@ fun SettingsScreen(apps: List<AppEntry>) {
             }
             item {
                 Spacer(Modifier.height(24.dp))
-                Text("Origin7 Launcher 7.0.4 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
+                Text("Origin7 Launcher 7.1.0 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
                 Spacer(Modifier.height(40.dp))
             }
         }

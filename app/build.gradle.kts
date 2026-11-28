@@ -12,8 +12,8 @@ android {
         applicationId = "com.ketick.origin"
         minSdk = 33
         targetSdk = 35
-        versionCode = 4
-        versionName = "7.0.4"
+        versionCode = 5
+        versionName = "7.1.0"
     }
 
     // Kunci tetap supaya APK baru boleh "update" tanpa uninstall (setting tak hilang).

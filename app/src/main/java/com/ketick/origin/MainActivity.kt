@@ -105,12 +105,14 @@ class MainActivity : ComponentActivity() {
         refresh()
         Tilt.start(this)
         Steps.start(this)
+        Ui.resumed = true
         Ui.enterTick++
     }
 
     override fun onPause() {
         Tilt.stop(this)
         Steps.stop(this)
+        Ui.resumed = false
         // Vault dikunci semula bila keluar launcher.
         if (Ui.screen == Screen.VAULT || Ui.screen == Screen.PICK) Ui.screen = Screen.HOME
         super.onPause()
@@ -164,13 +166,31 @@ private fun Root(apps: List<AppEntry>) {
         }
     }
     val sysDark = isSystemInDarkTheme()
-    LaunchedEffect(sysDark, Store.darkMode) {
-        Ui.dark = when (Store.darkMode) {
+    LaunchedEffect(sysDark, Store.darkMode, Ui.mood, Store.contexts, Store.sleepDark) {
+        val sleep = Store.contexts && Store.sleepDark && Ui.mood == Mood.SLEEP
+        Ui.dark = sleep || when (Store.darkMode) {
             DarkMode.SYSTEM -> sysDark
             DarkMode.LIGHT -> false
             DarkMode.DARK -> true
         }
     }
+
+    // #7 Semak mod konteks setiap minit.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val m = currentMood()
+            if (m != Ui.mood) {
+                Ui.mood = m
+                if (Store.contexts) {
+                    Ui.flash("${m.icon} Mod ${m.label}")
+                    Ui.moodTick++
+                }
+            }
+            delay(60_000L)
+        }
+    }
+
+    FrameDriver(Ui.resumed)
     LaunchedEffect(Store.wallSource, Store.wallVersion, night.value, Ui.dark) { Backdrop.rebuild(ctx) }
 
     // Ikon status bar gelap bila latar cerah (dan sebaliknya).
