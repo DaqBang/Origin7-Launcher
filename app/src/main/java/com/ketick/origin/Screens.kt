@@ -378,6 +378,9 @@ fun SettingsScreen(apps: List<AppEntry>) {
             item { Toggle("Ikon bertema (warna wallpaper)", Store.themedIcons) { Store.edit { themedIcons = it } } }
             item { Toggle("Label nama app", Store.labels) { Store.edit { labels = it } } }
 
+            item { Group("Paparan") }
+            item { Choice("Mod gelap", Store.darkMode, DarkMode.entries, { it.label }) { Store.edit { darkMode = it } } }
+
             item { Group("Wallpaper") }
             item { Choice("Sumber", Store.wallSource, WallSource.entries, { it.label }) { Store.edit { wallSource = it } } }
             item { Action("Pilih gambar dari galeri") { Ui.pickWallpaper() } }
@@ -511,7 +514,7 @@ fun SettingsScreen(apps: List<AppEntry>) {
             }
             item {
                 Spacer(Modifier.height(24.dp))
-                Text("Origin7 Launcher 7.0.3 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
+                Text("Origin7 Launcher 7.0.4 · Ketick", style = txt(11.sp, color = Color.White.copy(alpha = 0.5f)))
                 Spacer(Modifier.height(40.dp))
             }
         }

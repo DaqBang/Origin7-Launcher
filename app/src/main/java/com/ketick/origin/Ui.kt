@@ -91,6 +91,9 @@ object Ui {
     var edit by mutableStateOf(false)
     var focusSearch by mutableStateOf(false)
 
+    /** Mod gelap berkesan (tetapan + sistem). */
+    var dark by mutableStateOf(false)
+
     /** Kedudukan ikon terakhir yang diketuk (untuk animasi buka app). */
     var launchFrom: Rect? = null
     var rootView: View? = null

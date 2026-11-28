@@ -299,6 +299,9 @@ private fun EditBtn(icon: String, label: String, onClick: () -> Unit) {
 // ---------- #12 Peralihan halaman ----------
 
 private fun GraphicsLayerScope.pageFx(raw: Float) {
+    // Halaman sepenuhnya di luar skrin: jangan transform. Jika tidak, ia ditarik
+    // ke tengah secara halimunan dan mencuri sentuhan (bug toolbar Copy/Paste).
+    if (abs(raw) >= 0.999f) return
     val o = raw.coerceIn(-1f, 1f)
     val a = abs(o)
     when (Store.pageFx) {

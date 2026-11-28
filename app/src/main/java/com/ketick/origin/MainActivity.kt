@@ -27,6 +27,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -159,7 +163,27 @@ private fun Root(apps: List<AppEntry>) {
             if (n != night.value) night.value = n
         }
     }
-    LaunchedEffect(Store.wallSource, Store.wallVersion, night.value) { Backdrop.rebuild(ctx) }
+    val sysDark = isSystemInDarkTheme()
+    LaunchedEffect(sysDark, Store.darkMode) {
+        Ui.dark = when (Store.darkMode) {
+            DarkMode.SYSTEM -> sysDark
+            DarkMode.LIGHT -> false
+            DarkMode.DARK -> true
+        }
+    }
+    LaunchedEffect(Store.wallSource, Store.wallVersion, night.value, Ui.dark) { Backdrop.rebuild(ctx) }
+
+    // Ikon status bar gelap bila latar cerah (dan sebaliknya).
+    val view = LocalView.current
+    val darkIcons = Backdrop.on.luminance() < 0.5f && Ui.screen == Screen.HOME && !Ui.control
+    LaunchedEffect(darkIcons) {
+        (view.context.findActivity())?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).apply {
+                isAppearanceLightStatusBars = darkIcons
+                isAppearanceLightNavigationBars = darkIcons
+            }
+        }
+    }
 
     BackHandler(enabled = true) {
         when {

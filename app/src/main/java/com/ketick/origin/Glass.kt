@@ -78,11 +78,17 @@ object Backdrop {
     var margin by mutableStateOf(0f)
         private set
 
-    /** Warna teks/ikon atas wallpaper (putih atau hampir hitam). */
-    var on by mutableStateOf(Color.White)
-        private set
-    var light by mutableStateOf(false)
-        private set
+    private var onWall by mutableStateOf(Color.White)
+    private var lightWall by mutableStateOf(false)
+
+    /** Warna teks/ikon atas wallpaper: mod gelap sentiasa putih. */
+    val on: Color get() = if (Ui.dark) Color.White else onWall
+
+    /** Wallpaper cerah DAN mod cerah. */
+    val light: Boolean get() = !Ui.dark && lightWall
+
+    /** Wallpaper cerah dalam mod gelap: perlu dimalapkan. */
+    val dimForDark: Boolean get() = Ui.dark && lightWall
     var accentAuto by mutableStateOf(Color(0xFF4F8BFF))
         private set
 
@@ -103,7 +109,7 @@ object Backdrop {
                 WallSource.CUSTOM -> Wall.loadCropped(ctx, bw, bh) ?: generate(bw, bh, isNight())
                 WallSource.DAY -> generate(bw, bh, false)
                 WallSource.NIGHT -> generate(bw, bh, true)
-                WallSource.AUTO -> generate(bw, bh, isNight())
+                WallSource.AUTO -> generate(bw, bh, isNight() || Ui.dark)
             }
             val pal = Palette.from(bmp).maximumColorCount(16).generate()
             val accent = pal.getVibrantColor(pal.getLightVibrantColor(0xFF4F8BFF.toInt()))
@@ -114,8 +120,8 @@ object Backdrop {
         image = result.img
         margin = result.margin
         accentAuto = result.accent
-        light = result.lum > 0.6f
-        on = if (light) Color(0xFF15161A) else Color.White
+        lightWall = result.lum > 0.6f
+        onWall = if (lightWall) Color(0xFF15161A) else Color.White
     }
 
     private data class Quad(val img: ImageBitmap, val margin: Float, val accent: Color, val lum: Float)
@@ -251,6 +257,7 @@ fun DrawScope.drawBackdrop(origin: Offset) {
     val t = if (Store.parallax) Tilt.offset else Offset.Zero
     val m = Backdrop.margin
     drawImage(img, topLeft = Offset(-m + t.x * m * 0.9f - origin.x, -m + t.y * m * 0.9f - origin.y))
+    if (Backdrop.dimForDark) drawRect(Color.Black.copy(alpha = 0.42f))
 }
 
 @Composable
@@ -319,7 +326,12 @@ fun GlassBox(
     val cornerPx = with(density) { corner.toPx() }
     val blurPx = with(density) { Store.glassBlur.dp.toPx() }
     val refrPx = with(density) { Store.refraction.dp.toPx() } * 0.5f
-    val fill = tint ?: Color.White.copy(alpha = if (Backdrop.light) 0.22f else 0.10f)
+    val fill = tint ?: when {
+        Ui.dark -> Color(0xFF0E1016).copy(alpha = 0.38f)
+        Backdrop.light -> Color.White.copy(alpha = 0.22f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+    val rim = if (Ui.dark) 0.28f else 0.55f
 
     Box(
         modifier
@@ -355,7 +367,7 @@ fun GlassBox(
                 .background(fill)
                 .border(
                     1.dp,
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.06f))),
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = rim), Color.White.copy(alpha = 0.05f))),
                     shape,
                 ),
         )

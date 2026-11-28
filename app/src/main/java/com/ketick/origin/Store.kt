@@ -55,6 +55,8 @@ val ACCENTS: List<Pair<String, Int>> = listOf(
     "JAMBU" to 0xFFFF375F.toInt(),
 )
 
+enum class DarkMode(val label: String) { SYSTEM("Ikut sistem"), LIGHT("Cerah"), DARK("Gelap") }
+
 enum class WallSource(val label: String) {
     AUTO("AUTO SIANG/MALAM"), DAY("SIANG"), NIGHT("MALAM"), CUSTOM("GAMBAR SENDIRI")
 }
@@ -128,6 +130,7 @@ object Store {
     var iconPack by mutableStateOf("")
     var iconShape by mutableStateOf(IconShape.SQUIRCLE)
     var themedIcons by mutableStateOf(false)
+    var darkMode by mutableStateOf(DarkMode.SYSTEM)
 
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
@@ -170,6 +173,7 @@ object Store {
         iconPack = sp.getString("iconPack", "") ?: ""
         iconShape = sp.getString("iconShape", null)?.let { v -> IconShape.entries.firstOrNull { it.name == v } } ?: IconShape.SQUIRCLE
         themedIcons = sp.getBoolean("themedIcons", false)
+        darkMode = sp.getString("darkMode", null)?.let { v -> DarkMode.entries.firstOrNull { it.name == v } } ?: DarkMode.SYSTEM
 
         runCatching {
             val arr = JSONArray(sp.getString("cells", "[]"))
@@ -231,6 +235,7 @@ object Store {
             .putString("iconPack", iconPack)
             .putString("iconShape", iconShape.name)
             .putBoolean("themedIcons", themedIcons)
+            .putString("darkMode", darkMode.name)
             .also { e -> Corner.entries.forEach { c -> e.putString("corner_${c.name}", corners[c] ?: "") } }
             .apply()
     }
